@@ -138,6 +138,10 @@ public final class LiskovFs {
         return liskovRoot.resolve("favorites.json");
     }
 
+    public Path shortcutsFile() {
+        return liskovRoot.resolve("shortcuts.json");
+    }
+
     public LiskovDrives drives() {
         return drives;
     }

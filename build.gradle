@@ -12,6 +12,14 @@ subprojects {
             name = 'Fabric'
             url = 'https://maven.fabricmc.net/'
         }
+        maven {
+            name = 'Terraformers'
+            url = 'https://maven.terraformersmc.com/releases/'
+        }
+        maven {
+            name = 'Modrinth'
+            url = 'https://api.modrinth.com/maven'
+        }
     }
 
     tasks.withType(JavaCompile).configureEach {

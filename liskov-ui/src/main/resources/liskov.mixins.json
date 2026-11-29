@@ -8,7 +8,8 @@
     "KeyboardHandlerMixin",
     "MouseHandlerMixin",
     "GuiRendererMixin",
-    "LitematicaRedirectMixin"
+    "LitematicaRedirectMixin",
+    "LitematicaPrinterMixin"
   ],
   "injectors": {
     "defaultRequire": 0

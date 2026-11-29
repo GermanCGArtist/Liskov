@@ -3,6 +3,7 @@ package dev.liskov.ui.host;
 import com.mojang.blaze3d.platform.Window;
 import dev.liskov.core.LiskovFs;
 import dev.liskov.ui.explorer.LiskovExplorer;
+import dev.liskov.ui.shortcut.LiskovShortcutsWindow;
 import dev.liskov.ui.theme.MubTheme;
 import imgui.ImGui;
 import imgui.ImGuiIO;
@@ -434,6 +435,10 @@ public final class HostCore {
         // Always let fullscreen toggle (F11) pass through to Minecraft/OS
         if (key == 300 /* GLFW_KEY_F11 */) {
             return false;
+        }
+
+        if (LiskovShortcutsWindow.get().isCapturingKey()) {
+            return LiskovShortcutsWindow.get().handleCaptureKey(key, sdlScancode, action, mods);
         }
 
         if (LiskovExplorer.get().handleGlobalKey(key, sdlScancode, action, mods)) {

@@ -1,0 +1,191 @@
+package dev.liskov.net.printer;
+
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemContainerContents;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Atomic survival inventory and nested Shulker Box item sourcing for {@link ServerPrinterEngine}
+ * and client-side candidate pre-filtering.
+ */
+public final class ServerInventoryHelper {
+    public record Requirement(Item item, int count) {}
+
+    private ServerInventoryHelper() {}
+
+    /**
+     * Checks whether {@code inv} contains all {@code reqs} across hotbar (0..8), main (9..35),
+     * offhand ({@link Inventory#SLOT_OFFHAND}), and optionally single-stacked Shulker Boxes.
+     */
+    public static boolean hasAll(Inventory inv, List<Requirement> reqs, boolean allowShulkers) {
+        if (inv == null || reqs == null || reqs.isEmpty()) return true;
+        Map<Item, Integer> needed = aggregate(reqs);
+        if (needed.isEmpty()) return true;
+
+        Map<Item, Integer> remaining = new LinkedHashMap<>(needed);
+        for (int slot = 0; slot < 36; slot++) {
+            subtractFromStack(inv.getItem(slot), remaining);
+            if (remaining.isEmpty()) return true;
+        }
+        subtractFromStack(inv.getItem(Inventory.SLOT_OFFHAND), remaining);
+        if (remaining.isEmpty()) return true;
+
+        if (allowShulkers) {
+            for (int slot = 0; slot < 36; slot++) {
+                subtractFromShulker(inv.getItem(slot), remaining);
+                if (remaining.isEmpty()) return true;
+            }
+            subtractFromShulker(inv.getItem(Inventory.SLOT_OFFHAND), remaining);
+        }
+        return remaining.isEmpty();
+    }
+
+    /**
+     * Atomically consumes all {@code reqs} from {@code player}'s inventory (and Shulker Boxes if allowed).
+     * Never partially consumes if any requirement is missing.
+     */
+    public static boolean consumeAll(ServerPlayer player, List<Requirement> reqs, boolean allowShulkers) {
+        if (player == null) return false;
+        Inventory inv = player.getInventory();
+        if (!hasAll(inv, reqs, allowShulkers)) return false;
+
+        Map<Item, Integer> needed = aggregate(reqs);
+        if (needed.isEmpty()) return true;
+
+        // 1. Hotbar (0..8) then Main (9..35)
+        for (int slot = 0; slot < 36 && !needed.isEmpty(); slot++) {
+            consumeFromSlot(inv, slot, needed);
+        }
+        // 2. Offhand
+        if (!needed.isEmpty()) {
+            consumeFromSlot(inv, Inventory.SLOT_OFFHAND, needed);
+        }
+        // 3. Shulker Boxes in inventory + offhand
+        if (allowShulkers && !needed.isEmpty()) {
+            for (int slot = 0; slot < 36 && !needed.isEmpty(); slot++) {
+                consumeFromShulker(inv.getItem(slot), needed);
+            }
+            if (!needed.isEmpty()) {
+                consumeFromShulker(inv.getItem(Inventory.SLOT_OFFHAND), needed);
+            }
+        }
+        return needed.isEmpty();
+    }
+
+    public static ItemStack findTool(Inventory inv, TagKey<Item> toolTag) {
+        if (inv == null || toolTag == null) return ItemStack.EMPTY;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack st = inv.getItem(slot);
+            if (isUsableTool(st, toolTag)) return st;
+        }
+        ItemStack off = inv.getItem(Inventory.SLOT_OFFHAND);
+        return isUsableTool(off, toolTag) ? off : ItemStack.EMPTY;
+    }
+
+    public static void damageTool(ServerPlayer player, ServerLevel level, ItemStack tool) {
+        if (player == null || level == null || tool == null || tool.isEmpty()) return;
+        tool.hurtAndBreak(1, level, player, broken -> {});
+    }
+
+    public static void syncInventory(ServerPlayer player) {
+        if (player == null) return;
+        player.getInventory().setChanged();
+        player.inventoryMenu.broadcastChanges();
+    }
+
+    private static boolean isUsableTool(ItemStack st, TagKey<Item> toolTag) {
+        if (st == null || st.isEmpty() || !st.is(toolTag)) return false;
+        return !st.isDamageableItem() || st.getDamageValue() < st.getMaxDamage();
+    }
+
+    private static Map<Item, Integer> aggregate(List<Requirement> reqs) {
+        Map<Item, Integer> map = new LinkedHashMap<>();
+        for (Requirement r : reqs) {
+            if (r == null || r.item() == null || r.count() <= 0) continue;
+            map.merge(r.item(), r.count(), Integer::sum);
+        }
+        return map;
+    }
+
+    private static void subtractFromStack(ItemStack stack, Map<Item, Integer> remaining) {
+        if (stack == null || stack.isEmpty()) return;
+        Integer need = remaining.get(stack.getItem());
+        if (need == null) return;
+        int left = need - stack.getCount();
+        if (left <= 0) remaining.remove(stack.getItem());
+        else remaining.put(stack.getItem(), left);
+    }
+
+    private static void subtractFromShulker(ItemStack shulker, Map<Item, Integer> remaining) {
+        if (!isSingleShulkerBox(shulker)) return;
+        ItemContainerContents contents = shulker.get(DataComponents.CONTAINER);
+        if (contents == null || contents.size() == 0) return;
+        for (ItemStack copy : (Iterable<ItemStack>) contents.nonEmptyItemCopyStream()::iterator) {
+            subtractFromStack(copy, remaining);
+            if (remaining.isEmpty()) return;
+        }
+    }
+
+    private static void consumeFromSlot(Inventory inv, int slot, Map<Item, Integer> needed) {
+        ItemStack stack = inv.getItem(slot);
+        if (stack.isEmpty()) return;
+        Integer need = needed.get(stack.getItem());
+        if (need == null) return;
+
+        int take = Math.min(need, stack.getCount());
+        stack.shrink(take);
+        if (stack.isEmpty()) {
+            inv.setItem(slot, ItemStack.EMPTY);
+        }
+        int left = need - take;
+        if (left <= 0) needed.remove(stack.getItem());
+        else needed.put(stack.getItem(), left);
+    }
+
+    private static void consumeFromShulker(ItemStack shulker, Map<Item, Integer> needed) {
+        if (!isSingleShulkerBox(shulker)) return;
+        ItemContainerContents contents = shulker.get(DataComponents.CONTAINER);
+        if (contents == null || contents.size() == 0) return;
+
+        int cap = Math.max(27, contents.size());
+        NonNullList<ItemStack> slots = NonNullList.withSize(cap, ItemStack.EMPTY);
+        contents.copyInto(slots);
+
+        boolean changed = false;
+        for (int i = 0; i < slots.size() && !needed.isEmpty(); i++) {
+            ItemStack st = slots.get(i);
+            if (st.isEmpty()) continue;
+            Integer need = needed.get(st.getItem());
+            if (need == null) continue;
+
+            int take = Math.min(need, st.getCount());
+            st.shrink(take);
+            if (st.isEmpty()) {
+                slots.set(i, ItemStack.EMPTY);
+            }
+            changed = true;
+            int left = need - take;
+            if (left <= 0) needed.remove(st.getItem());
+            else needed.put(st.getItem(), left);
+        }
+
+        if (changed) {
+            shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(slots));
+        }
+    }
+
+    private static boolean isSingleShulkerBox(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && stack.getCount() == 1 && stack.is(ItemTags.SHULKER_BOXES);
+    }
+}

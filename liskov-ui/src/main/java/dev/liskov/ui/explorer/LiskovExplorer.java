@@ -22,6 +22,9 @@ import dev.liskov.ui.host.InputMap;
 import dev.liskov.ui.host.LiskovUiHost;
 import dev.liskov.ui.host.UiLayer;
 import dev.liskov.ui.menu.MenuOverviewRegistry;
+import dev.liskov.ui.printer.LiskovPrinterPanel;
+import dev.liskov.ui.shortcut.LiskovShortcutsWindow;
+import dev.liskov.ui.shortcut.ShortcutRegistry;
 import dev.liskov.ui.theme.MubTheme;
 import dev.liskov.ui.theme.MubWidgets;
 import imgui.ImDrawList;
@@ -134,6 +137,15 @@ public final class LiskovExplorer implements UiLayer {
                     MubWidgets.ToastHost.push("Copied Liskov root path", SemanticColor.PLAYER);
                 }
                 MubWidgets.tooltip("Copy Root Folder Path", "Copy <gameDir>/liskov path to clipboard.");
+                if (MubWidgets.termButton("PRINTER", SemanticColor.PLAYER)) {
+                    LiskovPrinterPanel.get().setOpen(true);
+                }
+                MubWidgets.tooltip("Server-Side Litematica Printer", "Configure & toggle Liskov's fast server-side schematic printer.");
+                ImGui.sameLine();
+                if (MubWidgets.termButton("SHORTCUTS", SemanticColor.META)) {
+                    LiskovShortcutsWindow.get().open("");
+                }
+                MubWidgets.tooltip("Unified Shortcuts & Keybinds", "Inspect and rebind shortcuts for Liskov and all Liskov-based mods.");
             }
         });
     }
@@ -200,17 +212,22 @@ public final class LiskovExplorer implements UiLayer {
      */
     public boolean handleGlobalKey(int key, int scancode, int action, int mods) {
         if (action != InputMap.GLFW_PRESS) return false;
-        boolean ctrl = (mods & (InputMap.GLFW_MOD_CONTROL | InputMap.GLFW_MOD_SUPER)) != 0;
-        if (ctrl && key == 80 /* P */) {
-            boolean shift = (mods & InputMap.GLFW_MOD_SHIFT) != 0;
-            if (!shift) {
-                MubWidgets.CommandPalette.toggle();
-                Minecraft mc = Minecraft.getInstance();
-                if (MubWidgets.CommandPalette.isOpen() && mc != null && mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
-                    mc.mouseHandler.releaseMouse();
-                }
-                return true;
+        ShortcutRegistry reg = ShortcutRegistry.get();
+        if (reg.matches("liskov.command_palette", key, mods)) {
+            MubWidgets.CommandPalette.toggle();
+            Minecraft mc = Minecraft.getInstance();
+            if (MubWidgets.CommandPalette.isOpen() && mc != null && mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
+                mc.mouseHandler.releaseMouse();
             }
+            return true;
+        }
+        if (reg.matches("liskov.shortcuts_combo", key, mods) && !LiskovUiHost.imguiWantsTextInput()) {
+            LiskovShortcutsWindow.get().toggle();
+            return true;
+        }
+        if (reg.matches("liskov.printer_panel_combo", key, mods) && !LiskovUiHost.imguiWantsTextInput()) {
+            LiskovPrinterPanel.get().toggle();
+            return true;
         }
         if (LiskovClientMod.matchesExplorerKey(scancode) && !LiskovUiHost.imguiWantsTextInput()) {
             Minecraft mc = Minecraft.getInstance();
@@ -277,7 +294,8 @@ public final class LiskovExplorer implements UiLayer {
         ExplorerWindowState win = activeWindow();
         if (win == null) return;
 
-        if (isPress && ctrl && key == 70 /* Ctrl+F */) {
+        ShortcutRegistry reg = ShortcutRegistry.get();
+        if (isPress && reg.matches("liskov.explorer.search", key, mods)) {
             win.focusSearchNextFrame = true;
             return;
         }
@@ -299,10 +317,10 @@ public final class LiskovExplorer implements UiLayer {
         }
         if (!isPress) return;
 
-        if (ctrl && !shift && key == 78 /* Ctrl+N */) { spawnSecondWindow(); return; }
-        if (ctrl && shift && key == 78 /* Ctrl+Shift+N */) { win.focusNewFolderNextFrame = true; return; }
-        if (ctrl && key == 87 /* Ctrl+W */) { closeWindow(win.windowId); return; }
-        if (ctrl && key == 65 /* Ctrl+A */) {
+        if (reg.matches("liskov.explorer.new_window", key, mods)) { spawnSecondWindow(); return; }
+        if (reg.matches("liskov.explorer.new_folder", key, mods)) { win.focusNewFolderNextFrame = true; return; }
+        if (reg.matches("liskov.explorer.close_window", key, mods)) { closeWindow(win.windowId); return; }
+        if (reg.matches("liskov.explorer.select_all", key, mods)) {
             win.multiSelection.clear();
             win.multiSelection.addAll(win.activeEntries);
             if (!win.activeEntries.isEmpty()) {
@@ -311,10 +329,10 @@ public final class LiskovExplorer implements UiLayer {
             }
             return;
         }
-        if (ctrl && key == 67 /* Ctrl+C */) { copySelection(win, drive, false); return; }
-        if (ctrl && key == 88 /* Ctrl+X */) { copySelection(win, drive, true); return; }
-        if (ctrl && key == 86 /* Ctrl+V */) { pasteClipboard(win, drive); return; }
-        if (key == 294 /* F5 */ || (ctrl && key == 82 /* Ctrl+R */)) {
+        if (reg.matches("liskov.explorer.copy", key, mods)) { copySelection(win, drive, false); return; }
+        if (reg.matches("liskov.explorer.cut", key, mods)) { copySelection(win, drive, true); return; }
+        if (reg.matches("liskov.explorer.paste", key, mods)) { pasteClipboard(win, drive); return; }
+        if (reg.matches("liskov.explorer.reload", key, mods) || (ctrl && key == 82 /* Ctrl+R */)) {
             if (watcher != null) {
                 watcher.reloadNow();
                 MubWidgets.ToastHost.push("ReloadWatcher scan complete", SemanticColor.MR);
@@ -325,12 +343,12 @@ public final class LiskovExplorer implements UiLayer {
         if (ctrl && key == 50 /* Ctrl+2 */) { win.viewMode = ExplorerWindowState.ViewMode.LIST; return; }
         if (ctrl && key == 51 /* Ctrl+3 */) { win.viewMode = ExplorerWindowState.ViewMode.GRID; return; }
 
-        if (key == 291 /* F2 */ && !drive.isOffline() && win.selectedPath != null) {
+        if (reg.matches("liskov.explorer.rename", key, mods) && !drive.isOffline() && win.selectedPath != null) {
             win.renamingPath = win.selectedPath;
             win.renameBuf.set(win.selectedPath.getFileName().toString());
             return;
         }
-        if (key == 261 /* Delete */ && !drive.isOffline() && !win.viewingTrash) {
+        if (reg.matches("liskov.explorer.delete", key, mods) && !drive.isOffline() && !win.viewingTrash) {
             trashSelection(win, fs);
             return;
         }
@@ -438,7 +456,18 @@ public final class LiskovExplorer implements UiLayer {
         if (MubWidgets.termButton("KEYS##hk_" + win.windowId, win.showShortcutsPopup ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
             win.showShortcutsPopup = !win.showShortcutsPopup;
         }
-        MubWidgets.tooltip("Keyboard Shortcuts", "View all supported Explorer shortcuts & mouse gestures.");
+        MubWidgets.tooltip("Explorer Cheatsheet", "View Explorer shortcuts & mouse gestures.");
+        ImGui.sameLine();
+        if (MubWidgets.termButton("SHORTCUTS##sc_" + win.windowId, SemanticColor.META)) {
+            LiskovShortcutsWindow.get().open("");
+        }
+        MubWidgets.tooltip("Configure All Shortcuts", "Open Liskov's unified shortcut editor for all installed Liskov-based mods.");
+        ImGui.sameLine();
+        if (MubWidgets.termButton("PRINTER##pr_" + win.windowId,
+                dev.liskov.net.printer.LiskovPrinterClient.get().isEnabled() ? SemanticColor.MR : SemanticColor.INK_MUTED)) {
+            LiskovPrinterPanel.get().setOpen(true);
+        }
+        MubWidgets.tooltip("Server-Side Litematica Printer", "Open Liskov Server-Side Printer controls.");
 
         // Row 2: Path Bar
         Path displayPath = win.selectedPath != null ? win.selectedPath : (win.activeDir != null ? win.activeDir : activeRoot);

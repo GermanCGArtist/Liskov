@@ -1,0 +1,519 @@
+package dev.liskov.net.printer;
+
+import dev.liskov.core.printer.PrinterWireConstants;
+import dev.liskov.net.printer.PrinterPayloads.PlacementEntry;
+import dev.liskov.net.printer.PrinterPayloads.PrinterAckS2C;
+import dev.liskov.net.printer.PrinterPayloads.PrinterBatchC2S;
+import dev.liskov.net.printer.PrinterPayloads.PrinterCapsS2C;
+import dev.liskov.net.printer.PrinterPayloads.SignPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
+import net.minecraft.world.level.block.entity.SignTextSlot;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Client-side controller and public Java API for Liskov's Server-Side Litematica Printer.
+ * <p>
+ * Defaults to {@code enabled = false} per client so each player/bot activates or deactivates
+ * server-side printing independently (falling back cleanly to vanilla {@code litematica_printer} when OFF).
+ */
+public final class LiskovPrinterClient {
+    private static final LiskovPrinterClient INSTANCE = new LiskovPrinterClient();
+    private static final long IN_FLIGHT_TICKS = 6L;
+    private static final long REJECT_COOLDOWN_TICKS = 20L;
+
+    private boolean networkingRegistered;
+    private volatile Runnable onConfigChanged;
+    private volatile PrinterCapsS2C serverCaps;
+
+    // Per-client user settings (persisted in liskov.json via onConfigChanged)
+    private volatile boolean enabled = false;
+    private volatile int blocksPerTick = 16;
+    private volatile double reach = 6.0;
+    private volatile boolean usePrinterModRange = false;
+    private volatile boolean fixWrongStates = true;
+    private volatile boolean copySignText = true;
+    private volatile boolean showHudPill = true;
+
+    // Runtime scanning state
+    private final AtomicInteger batchSeq = new AtomicInteger(1);
+    private final Map<Long, Long> inFlightUntilTick = new ConcurrentHashMap<>();
+    private final Map<Long, Long> rejectedUntilTick = new ConcurrentHashMap<>();
+    private long lastScannedGameTime = Long.MIN_VALUE;
+
+    // Telemetry
+    private final Deque<RateSample> recentSamples = new ArrayDeque<>();
+    private volatile long sessionPlaced;
+    private volatile long sessionFixed;
+    private volatile String lastMissingItem = "";
+    private volatile long lastMissingAtMs = 0L;
+
+    private record RateSample(long timeMs, int count) {}
+
+    private record Candidate(
+            BlockPos pos,
+            BlockState targetState,
+            boolean supportFirst,
+            double distSq,
+            SignPayload signData
+    ) {}
+
+    private LiskovPrinterClient() {}
+
+    public static LiskovPrinterClient get() {
+        return INSTANCE;
+    }
+
+    public synchronized void initClientNetworking() {
+        if (networkingRegistered) return;
+        networkingRegistered = true;
+
+        ClientPlayNetworking.registerGlobalReceiver(PrinterCapsS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> this.serverCaps = payload));
+
+        ClientPlayNetworking.registerGlobalReceiver(PrinterAckS2C.TYPE, (payload, context) ->
+                context.client().execute(() -> handleAck(payload)));
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            serverCaps = null;
+            inFlightUntilTick.clear();
+            rejectedUntilTick.clear();
+            lastScannedGameTime = Long.MIN_VALUE;
+            synchronized (recentSamples) {
+                recentSamples.clear();
+            }
+            lastMissingItem = "";
+            lastMissingAtMs = 0L;
+        });
+    }
+
+    public void setOnConfigChanged(Runnable callback) {
+        this.onConfigChanged = callback;
+    }
+
+    public void applyPersistedSettings(
+            boolean enabled,
+            int blocksPerTick,
+            double reach,
+            boolean usePrinterModRange,
+            boolean fixWrongStates,
+            boolean copySignText,
+            boolean showHudPill
+    ) {
+        this.enabled = enabled;
+        this.blocksPerTick = Math.max(1, Math.min(256, blocksPerTick));
+        this.reach = Math.max(1.0, Math.min(32.0, reach));
+        this.usePrinterModRange = usePrinterModRange;
+        this.fixWrongStates = fixWrongStates;
+        this.copySignText = copySignText;
+        this.showHudPill = showHudPill;
+    }
+
+    private void notifyChanged() {
+        Runnable cb = this.onConfigChanged;
+        if (cb != null) {
+            try { cb.run(); } catch (Throwable ignored) {}
+        }
+    }
+
+    // ------------------------------------------------------------------ Public API
+
+    public boolean isEnabled() { return enabled; }
+
+    public void setEnabled(boolean enabled) {
+        if (this.enabled == enabled) return;
+        this.enabled = enabled;
+        if (!enabled) {
+            inFlightUntilTick.clear();
+            rejectedUntilTick.clear();
+        }
+        notifyChanged();
+    }
+
+    public boolean toggle() {
+        setEnabled(!enabled);
+        return enabled;
+    }
+
+    public int blocksPerTick() { return blocksPerTick; }
+
+    public void setBlocksPerTick(int blocksPerTick) {
+        int clamped = Math.max(1, Math.min(256, blocksPerTick));
+        if (this.blocksPerTick != clamped) {
+            this.blocksPerTick = clamped;
+            notifyChanged();
+        }
+    }
+
+    public double reach() { return reach; }
+
+    public void setReach(double reach) {
+        double clamped = Math.max(1.0, Math.min(32.0, reach));
+        if (Double.compare(this.reach, clamped) != 0) {
+            this.reach = clamped;
+            notifyChanged();
+        }
+    }
+
+    public boolean usePrinterModRange() { return usePrinterModRange; }
+
+    public void setUsePrinterModRange(boolean v) {
+        if (this.usePrinterModRange != v) {
+            this.usePrinterModRange = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean fixWrongStates() { return fixWrongStates; }
+
+    public void setFixWrongStates(boolean v) {
+        if (this.fixWrongStates != v) {
+            this.fixWrongStates = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean copySignText() { return copySignText; }
+
+    public void setCopySignText(boolean v) {
+        if (this.copySignText != v) {
+            this.copySignText = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean showHudPill() { return showHudPill; }
+
+    public void setShowHudPill(boolean v) {
+        if (this.showHudPill != v) {
+            this.showHudPill = v;
+            notifyChanged();
+        }
+    }
+
+    public PrinterCapsS2C serverCaps() { return serverCaps; }
+
+    public boolean isServerSupported() { return serverCaps != null; }
+
+    public boolean isServerAllowed() {
+        PrinterCapsS2C caps = serverCaps;
+        return caps != null && caps.serverEnabled() && caps.playerAllowed();
+    }
+
+    public boolean isEffectivelyActive() {
+        return enabled && isServerAllowed() && ClientPlayNetworking.canSend(PrinterBatchC2S.TYPE);
+    }
+
+    public boolean isActivelyPrintingNow() {
+        return isEffectivelyActive()
+                && LitematicaPrinterBridge.isPrinterHotkeysActive()
+                && LitematicaPrinterBridge.getSchematicWorld() != null;
+    }
+
+    public int effectiveMaxBlocksPerTick() {
+        PrinterCapsS2C caps = serverCaps;
+        return caps == null ? blocksPerTick : Math.min(blocksPerTick, caps.maxBlocksPerTick());
+    }
+
+    public double effectiveReach() {
+        double base = usePrinterModRange ? LitematicaPrinterBridge.getPrinterModRange() : reach;
+        PrinterCapsS2C caps = serverCaps;
+        return caps == null ? base : Math.min(base, caps.maxReach());
+    }
+
+    public long sessionPlaced() { return sessionPlaced; }
+    public long sessionFixed() { return sessionFixed; }
+    public String lastMissingItem() { return lastMissingItem; }
+    public long lastMissingAgeMs() { return lastMissingAtMs == 0L ? Long.MAX_VALUE : (System.currentTimeMillis() - lastMissingAtMs); }
+
+    public int blocksPerSecond() {
+        long cutoff = System.currentTimeMillis() - 1000L;
+        synchronized (recentSamples) {
+            while (!recentSamples.isEmpty() && recentSamples.peekFirst().timeMs < cutoff) {
+                recentSamples.removeFirst();
+            }
+            int sum = 0;
+            for (RateSample s : recentSamples) sum += s.count;
+            return sum;
+        }
+    }
+
+    // ------------------------------------------------------------------ Tick Hook
+
+    /**
+     * Called from {@code LitematicaPrinterMixin} when {@code litematica_printer}'s {@code Printer.onGameTick()}
+     * runs and Liskov's server-side printer is active for this client.
+     */
+    public void onPrinterTickHook() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null) return;
+        LocalPlayer player = mc.player;
+        if (!isEffectivelyActive()) return;
+        if (!LitematicaPrinterBridge.isPrinterHotkeysActive()) return;
+        if (player.isSpectator() || !player.mayBuild()) return;
+
+        Level schematicWorld = LitematicaPrinterBridge.getSchematicWorld();
+        if (schematicWorld == null) return;
+
+        long nowTick = mc.level.getGameTime();
+        if (nowTick == lastScannedGameTime) return;
+        lastScannedGameTime = nowTick;
+
+        pruneExpired(nowTick);
+
+        PrinterCapsS2C caps = this.serverCaps;
+        if (caps == null) return;
+
+        double effReach = Math.max(1.0, effectiveReach());
+        double effReachSq = effReach * effReach;
+        int effCap = Math.max(1, effectiveMaxBlocksPerTick());
+        boolean creative = player.hasInfiniteMaterials();
+        boolean allowShulkers = caps.allowShulkerPull();
+        boolean airPlace = caps.allowAirPlace() && LitematicaPrinterBridge.getPrinterModAirPlace();
+        boolean replaceFluids = LitematicaPrinterBridge.getPrinterModReplaceFluids();
+        boolean toolConv = caps.allowToolConversions() && LitematicaPrinterBridge.getPrinterModStripLogs();
+        boolean stateFix = caps.allowStateFix() && fixWrongStates;
+        boolean signCopy = caps.allowSignTextCopy() && copySignText && LitematicaPrinterBridge.getPrinterModInteractBlocks();
+
+        Vec3 eyePos = player.getEyePosition();
+        BlockPos center = player.blockPosition();
+        int rCeil = (int) Math.ceil(effReach);
+
+        List<Candidate> candidates = new ArrayList<>();
+        BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
+
+        for (int dy = -rCeil; dy <= rCeil; dy++) {
+            int y = center.getY() + dy;
+            if (!mc.level.isInWorldBounds(mPos.set(center.getX(), y, center.getZ()))) continue;
+            for (int dz = -rCeil; dz <= rCeil; dz++) {
+                for (int dx = -rCeil; dx <= rCeil; dx++) {
+                    int x = center.getX() + dx;
+                    int z = center.getZ() + dz;
+                    mPos.set(x, y, z);
+
+                    double cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+                    double distSq = eyePos.distanceToSqr(cx, cy, cz);
+                    if (distSq > effReachSq) continue;
+
+                    BlockPos pos = mPos.immutable();
+                    if (!LitematicaPrinterBridge.isWithinRenderLayer(pos)) continue;
+
+                    long packed = pos.asLong();
+                    if (isOnCooldown(packed, nowTick)) continue;
+
+                    BlockState rawTarget = schematicWorld.getBlockState(pos);
+                    if (rawTarget.isAir()) continue;
+
+                    BlockState current = mc.level.getBlockState(pos);
+                    if (current.equals(rawTarget)) continue;
+
+                    BlockState sanitized = PrinterBlockRules.sanitizeTargetState(rawTarget, current, creative, mc.level, pos);
+                    if (sanitized == null || current.equals(sanitized)) continue;
+
+                    Block targetBlock = sanitized.getBlock();
+                    if ((targetBlock instanceof DoorBlock || targetBlock instanceof DoublePlantBlock)
+                            && sanitized.hasProperty(DoorBlock.HALF)
+                            && sanitized.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) {
+                        continue;
+                    }
+                    if (targetBlock instanceof BedBlock
+                            && sanitized.hasProperty(BedBlock.PART)
+                            && sanitized.getValue(BedBlock.PART) != BedPart.FOOT) {
+                        continue;
+                    }
+
+                    if (!creative && !ServerPrinterEngine.clientHasMaterials(player, sanitized, current, allowShulkers, toolConv)) {
+                        continue;
+                    }
+
+                    if (!current.isAir() && !current.canBeReplaced()) {
+                        // Either same-block state fix or special conversion
+                        if (current.getBlock() == targetBlock && !stateFix
+                                && PrinterBlockRules.stackCountProperty(sanitized) == null
+                                && !(targetBlock instanceof net.minecraft.world.level.block.SlabBlock)) {
+                            continue;
+                        }
+                    } else {
+                        if (current.getFluidState().isSource() && !replaceFluids) continue;
+                        if (!sanitized.getCollisionShape(mc.level, pos).isEmpty()
+                                && !mc.level.isUnobstructed(sanitized, pos, CollisionContext.of(player))) {
+                            continue;
+                        }
+                    }
+
+                    boolean supportFirst = current.isAir()
+                            && !(targetBlock instanceof FallingBlock)
+                            && sanitized.isCollisionShapeFullBlock(schematicWorld, pos);
+                    SignPayload signData = signCopy ? extractSignPayload(schematicWorld, pos) : null;
+                    candidates.add(new Candidate(pos, sanitized, supportFirst, distSq, signData));
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) return;
+
+        candidates.sort(Comparator
+                .comparing((Candidate c) -> !c.supportFirst())
+                .thenComparingInt(c -> c.pos().getY())
+                .thenComparingDouble(Candidate::distSq));
+
+        Map<String, Integer> paletteIndex = new LinkedHashMap<>();
+        List<String> palette = new ArrayList<>();
+        List<PlacementEntry> entries = new ArrayList<>(effCap);
+        Set<Long> plannedSolids = new HashSet<>();
+
+        for (Candidate c : candidates) {
+            if (entries.size() >= effCap || palette.size() >= PrinterWireConstants.MAX_PALETTE_ENTRIES) break;
+            BlockPos pos = c.pos();
+            BlockState current = mc.level.getBlockState(pos);
+            if (current.isAir() || current.canBeReplaced()) {
+                if (!airPlace && !PrinterBlockRules.hasAnySolidNeighbor(mc.level, pos, plannedSolids)) {
+                    continue;
+                }
+                if (c.targetState().getBlock() instanceof FallingBlock) {
+                    BlockPos belowPos = pos.below();
+                    BlockState below = mc.level.getBlockState(belowPos);
+                    if ((below.isAir() || below.canBeReplaced()) && !plannedSolids.contains(belowPos.asLong())) {
+                        continue;
+                    }
+                }
+                if (!c.targetState().canSurvive(mc.level, pos)) {
+                    // Check if below was planned solid in this batch (for simple bottom-supported blocks)
+                    BlockPos belowPos = pos.below();
+                    if (!plannedSolids.contains(belowPos.asLong())) {
+                        continue;
+                    }
+                }
+            }
+
+            String encoded = BlockStateCodecHelper.encode(c.targetState());
+            Integer idx = paletteIndex.get(encoded);
+            if (idx == null) {
+                if (palette.size() >= PrinterWireConstants.MAX_PALETTE_ENTRIES) continue;
+                idx = palette.size();
+                palette.add(encoded);
+                paletteIndex.put(encoded, idx);
+            }
+
+            long packed = pos.asLong();
+            entries.add(new PlacementEntry(packed, idx, c.signData()));
+            inFlightUntilTick.put(packed, nowTick + IN_FLIGHT_TICKS);
+            if (c.supportFirst()) {
+                plannedSolids.add(packed);
+            }
+        }
+
+        if (entries.isEmpty()) return;
+
+        byte flags = 0;
+        if (airPlace) flags |= PrinterWireConstants.FLAG_AIR_PLACE;
+        if (replaceFluids) flags |= PrinterWireConstants.FLAG_REPLACE_FLUIDS;
+        if (toolConv) flags |= PrinterWireConstants.FLAG_TOOL_CONVERSIONS;
+        if (stateFix) flags |= PrinterWireConstants.FLAG_STATE_FIX;
+        if (signCopy) flags |= PrinterWireConstants.FLAG_COPY_SIGN_TEXT;
+
+        ClientPlayNetworking.send(new PrinterBatchC2S(batchSeq.getAndIncrement(), flags, List.copyOf(palette), List.copyOf(entries)));
+    }
+
+    private SignPayload extractSignPayload(Level schematicWorld, BlockPos pos) {
+        if (!(schematicWorld.getBlockEntity(pos) instanceof SignBlockEntity signBe)) return null;
+        SignText front = signBe.getText(SignTextSlot.FRONT);
+        SignText back = signBe.getText(SignTextSlot.BACK);
+        List<String> frontLines = extractLines(front);
+        List<String> backLines = extractLines(back);
+        boolean anyText = frontLines.stream().anyMatch(s -> !s.isEmpty())
+                || backLines.stream().anyMatch(s -> !s.isEmpty());
+        if (!anyText) return null;
+        return new SignPayload(
+                frontLines,
+                backLines,
+                front.getColor().getId(),
+                front.hasGlowingText(),
+                back.getColor().getId(),
+                back.hasGlowingText()
+        );
+    }
+
+    private static List<String> extractLines(SignText text) {
+        List<Component> msgs = text.getMessages(false);
+        List<String> out = new ArrayList<>(4);
+        for (int i = 0; i < 4; i++) {
+            String s = i < msgs.size() ? msgs.get(i).getString() : "";
+            if (s.length() > PrinterWireConstants.MAX_SIGN_LINE_LEN) {
+                s = s.substring(0, PrinterWireConstants.MAX_SIGN_LINE_LEN);
+            }
+            out.add(s);
+        }
+        return out;
+    }
+
+    private boolean isOnCooldown(long packedPos, long nowTick) {
+        Long f = inFlightUntilTick.get(packedPos);
+        if (f != null && nowTick < f) return true;
+        Long r = rejectedUntilTick.get(packedPos);
+        return r != null && nowTick < r;
+    }
+
+    private void pruneExpired(long nowTick) {
+        if (inFlightUntilTick.size() > 512) {
+            inFlightUntilTick.entrySet().removeIf(e -> nowTick >= e.getValue());
+        }
+        if (rejectedUntilTick.size() > 512) {
+            rejectedUntilTick.entrySet().removeIf(e -> nowTick >= e.getValue());
+        }
+    }
+
+    private void handleAck(PrinterAckS2C ack) {
+        int total = ack.placedCount() + ack.stateFixedCount();
+        if (ack.placedCount() > 0) sessionPlaced += ack.placedCount();
+        if (ack.stateFixedCount() > 0) sessionFixed += ack.stateFixedCount();
+        if (total > 0) {
+            long nowMs = System.currentTimeMillis();
+            synchronized (recentSamples) {
+                recentSamples.addLast(new RateSample(nowMs, total));
+            }
+        }
+        if (ack.lastMissingItemId() != null && !ack.lastMissingItemId().isEmpty()) {
+            lastMissingItem = ack.lastMissingItemId();
+            lastMissingAtMs = System.currentTimeMillis();
+        }
+        Minecraft mc = Minecraft.getInstance();
+        long nowTick = mc != null && mc.level != null ? mc.level.getGameTime() : 0L;
+        if (ack.rejectedPositions() != null && !ack.rejectedPositions().isEmpty()) {
+            for (Long pos : ack.rejectedPositions()) {
+                inFlightUntilTick.remove(pos);
+                rejectedUntilTick.put(pos, nowTick + REJECT_COOLDOWN_TICKS);
+            }
+        }
+    }
+}

@@ -9,7 +9,8 @@
   "environment": "*",
   "entrypoints": {
     "main": ["dev.liskov.net.LiskovNetMod"],
-    "client": ["dev.liskov.ui.LiskovClientMod"]
+    "client": ["dev.liskov.ui.LiskovClientMod"],
+    "modmenu": ["dev.liskov.ui.compat.LiskovModMenuApi"]
   },
   "mixins": ["liskov.mixins.json"],
   "depends": {

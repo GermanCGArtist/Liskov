@@ -6,12 +6,15 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.liskov.core.acl.AccessEvaluator;
 import dev.liskov.core.acl.AclRole;
 import dev.liskov.core.acl.LockGuard;
 import dev.liskov.core.sync.LiskovServerStore;
 import dev.liskov.core.sync.SyncWire;
 import dev.liskov.core.vcs.VcsCommit;
+import dev.liskov.net.printer.LiskovPrinterServer;
+import dev.liskov.net.printer.PrinterPayloads;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -89,6 +92,8 @@ public final class LiskovNetMod implements ModInitializer {
         instance = this;
         PayloadTypeRegistry.serverboundPlay().register(LiskovPayload.TYPE, LiskovPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(LiskovPayload.TYPE, LiskovPayload.CODEC);
+        PrinterPayloads.registerAll();
+        LiskovPrinterServer.get().init();
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             try {
@@ -407,7 +412,7 @@ public final class LiskovNetMod implements ModInitializer {
     }
 
     private void registerCommands(CommandDispatcher<CommandSourceStack> d) {
-        d.register(Commands.literal("liskov")
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("liskov")
                 .then(Commands.literal("status").executes(ctx -> {
                     LiskovServerStore s = serverStore;
                     if (s == null) return 0;
@@ -551,7 +556,9 @@ public final class LiskovNetMod implements ModInitializer {
                                         ctx.getSource().sendFailure(Component.literal("[Liskov] Revert failed: " + e.getMessage()));
                                         return 0;
                                     }
-                                })))));
+                                }))));
+        LiskovPrinterServer.get().registerCommands(root);
+        d.register(root);
     }
 
     private int executeLock(CommandSourceStack src, String repoId, boolean locked, String reason, String confirm) {
