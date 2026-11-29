@@ -43,7 +43,9 @@ public final class LiskovPrinterPanel implements UiLayer {
     public void setOpen(boolean open) {
         if (this.open == open) return;
         this.open = open;
-        if (!open) {
+        if (open) {
+            LiskovUiHost.releaseMouseIfGrabbed();
+        } else {
             LiskovUiHost.regrabMouseIfFree();
         }
     }
@@ -136,6 +138,14 @@ public final class LiskovPrinterPanel implements UiLayer {
                 MubWidgets.termBadge("LINKED: litematica_printer", SemanticColor.PLAYER);
             } else {
                 MubWidgets.termBadge("MISSING: litematica_printer", SemanticColor.WARN);
+            }
+            if (srvLoaded) {
+                ImGui.sameLine();
+                MubWidgets.termBadge(
+                        caps.allowShulkerPull() ? "SHULKER PULL: ON" : "SHULKER PULL: OFF",
+                        caps.allowShulkerPull() ? SemanticColor.MR : SemanticColor.WARN);
+                MubWidgets.tooltip("Server Shulker Pull",
+                        "Controlled on the server via /liskov printer shulker <true|false> (or printer.json).");
             }
 
             ImGui.spacing();

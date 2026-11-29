@@ -158,10 +158,9 @@ public final class LiskovExplorer implements UiLayer {
             windows.add(new ExplorerWindowState(nextWindowId++));
             activeWindowId = windows.get(0).windowId;
         }
-        Minecraft mc = Minecraft.getInstance();
-        if (open && mc != null && mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
-            mc.mouseHandler.releaseMouse();
-        } else if (!open) {
+        if (open) {
+            LiskovUiHost.releaseMouseIfGrabbed();
+        } else {
             LiskovUiHost.regrabMouseIfFree();
         }
     }

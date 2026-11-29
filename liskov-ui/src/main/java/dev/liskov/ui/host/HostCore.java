@@ -189,6 +189,19 @@ public final class HostCore {
     }
 
     /**
+     * Releases the Minecraft mouse grab if currently grabbed (used when opening non-Screen ImGui overlays).
+     */
+    public static void releaseMouseIfGrabbed() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
+            mc.mouseHandler.releaseMouse();
+        }
+        if (!cursorCaptured && !SDLMouse.SDL_CursorVisible()) {
+            SDLMouse.SDL_ShowCursor();
+        }
+    }
+
+    /**
      * Re-grabs the Minecraft mouse cursor when returning to gameplay if no visible Liskov layer
      * still blocks mouse grab and no Minecraft screen is open.
      */
@@ -361,12 +374,20 @@ public final class HostCore {
     }
 
     private static void render(Minecraft mc, List<UiLayer> layers) {
+        if (!cursorCaptured && blocksMouseGrab()) {
+            if (mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
+                mc.mouseHandler.releaseMouse();
+            }
+            if (!SDLMouse.SDL_CursorVisible()) {
+                SDLMouse.SDL_ShowCursor();
+            }
+        }
         ImGui.setCurrentContext(ctx);
         refreshScaleAndStyle();
         ImGuiIO io = ImGui.getIO();
         LiskovUiHost.Cursor wanted = cursorRequest;
         cursorRequest = null;
-        if (mc.mouseHandler.isMouseGrabbed() || cursorCaptured) {
+        if ((mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) || cursorCaptured) {
             io.addConfigFlags(ImGuiConfigFlags.NoMouse | ImGuiConfigFlags.NoMouseCursorChange);
             io.addMousePosEvent(-Float.MAX_VALUE, -Float.MAX_VALUE);
         } else {

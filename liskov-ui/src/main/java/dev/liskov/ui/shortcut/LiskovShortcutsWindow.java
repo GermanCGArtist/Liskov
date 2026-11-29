@@ -53,6 +53,7 @@ public final class LiskovShortcutsWindow implements UiLayer {
         this.capturingEntryId = null;
         this.onCloseCallback = null;
         this.open = true;
+        LiskovUiHost.releaseMouseIfGrabbed();
     }
 
     public void openFromScreen(String modFilter, Runnable onClose) {
@@ -60,6 +61,7 @@ public final class LiskovShortcutsWindow implements UiLayer {
         this.capturingEntryId = null;
         this.onCloseCallback = onClose;
         this.open = true;
+        LiskovUiHost.releaseMouseIfGrabbed();
     }
 
     public void toggle() {

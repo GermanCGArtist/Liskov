@@ -17,7 +17,7 @@ Liskov is structured as a three-module Gradle build packaged into a single unive
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.3.0+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server.
+Drop `liskov-0.3.1+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server.
 
 ## Mod Suite
 
@@ -40,7 +40,7 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 - **Explorer Shortcuts**: `Ctrl+F` search · `Ctrl+N` new window · `Ctrl+Shift+N` new folder · `Ctrl+W` close window · `Ctrl+A`/`C`/`X`/`V` select/copy/cut/paste · `F2` rename · `F5`/`Ctrl+R` reload · `Ctrl+1/2/3` Columns/List/Grid · `Delete` trash · `Esc` close
 - **File Picker**: `Up`/`Down` navigate · `Enter` or double-click to select · `Esc` cancel
 - **Pass-through**: `F11` (fullscreen), `F1` (HUD), `F3` (debug), and vanilla screens (`ChatScreen`, `PauseScreen`, inventories) always interoperate cleanly, and closing overlays automatically re-grabs the mouse when returning to gameplay
-- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert`, `printer` (`status`, `enable`, `disable`, `speed`, `reach`, `allowlist`, `allow`, `deny`, `reset`)
+- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert`, `printer` (`status`, `enable`, `disable`, `speed`, `reach`, `shulker`, `allowlist`, `allow`, `deny`, `reset`)
 
 ## Building from Source
 

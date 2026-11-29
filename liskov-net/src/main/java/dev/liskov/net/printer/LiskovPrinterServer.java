@@ -139,6 +139,7 @@ public final class LiskovPrinterServer {
                                     + ", allowed=" + allowed
                                     + ", maxBlocksPerTick=" + cfg.maxBlocksPerTick
                                     + ", maxReach=" + cfg.maxReach
+                                    + ", shulkerPull=" + cfg.allowShulkerPull
                                     + ", allowlistOnly=" + cfg.allowlistOnly), false);
                     return 1;
                 }))
@@ -175,6 +176,14 @@ public final class LiskovPrinterServer {
                                     boolean v = BoolArgumentType.getBool(ctx, "only");
                                     return updateConfig(ctx.getSource(), cfg -> cfg.allowlistOnly = v,
                                             "[Liskov Printer] Allowlist mode = " + v);
+                                })))
+                .then(Commands.literal("shulker")
+                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .then(Commands.argument("enabled", BoolArgumentType.bool())
+                                .executes(ctx -> {
+                                    boolean v = BoolArgumentType.getBool(ctx, "enabled");
+                                    return updateConfig(ctx.getSource(), cfg -> cfg.allowShulkerPull = v,
+                                            "[Liskov Printer] Taking from Shulker Boxes = " + v);
                                 })))
                 .then(Commands.literal("allow")
                         .requires(LiskovPrinterServer::sourceIsOp)
