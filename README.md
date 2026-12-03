@@ -17,7 +17,7 @@ Liskov is structured as a three-module Gradle build packaged into a single unive
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.3.2+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server.
+Drop `liskov-0.3.3+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server.
 
 ## Mod Suite
 

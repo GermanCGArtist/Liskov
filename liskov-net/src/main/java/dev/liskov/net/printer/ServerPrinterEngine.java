@@ -20,14 +20,16 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.AbstractBedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.PitcherCropBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -35,15 +37,18 @@ import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 /**
  * Authoritative server-side schematic placement engine. Places exact {@link BlockState}s directly
@@ -94,9 +99,14 @@ public final class ServerPrinterEngine {
         BlockState lastSoundState = null;
         String lastMissingItemId = "";
         List<Long> rejected = new ArrayList<>();
+        Set<Long> placedPartnerPositions = new HashSet<>();
 
         for (PlacementEntry entry : batch.entries()) {
             if (placed + stateFixed >= remainingBudget) {
+                skipped++;
+                continue;
+            }
+            if (placedPartnerPositions.contains(entry.packedPos())) {
                 skipped++;
                 continue;
             }
@@ -207,56 +217,95 @@ public final class ServerPrinterEngine {
                 continue;
             }
 
-            // Atomic Multi-Blocks: Doors, Double Plants, Beds
-            if (targetBlock instanceof DoorBlock || targetBlock instanceof DoublePlantBlock) {
-                if (sanitized.hasProperty(DoorBlock.HALF) && sanitized.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) {
+            // Atomic Multi-Blocks: Two-high blocks (Doors, Double Plants, Tall Seagrass, etc.) & Beds (BedBlock, StrawBedBlock)
+            if (isTwoHighBlock(sanitized)) {
+                if (sanitized.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) != DoubleBlockHalf.LOWER) {
                     skipped++;
                     continue;
                 }
                 BlockPos topPos = pos.above();
-                if (!canReplacePartner(player, level, topPos, sanitized, creative)) {
+                BlockState oldTop = level.getBlockState(topPos);
+                BlockState upper = sanitizePartnerWaterlogged(
+                        sanitized.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER),
+                        oldTop,
+                        creative);
+                if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(topPos)) > maxReachSq
+                        || placedPartnerPositions.contains(topPos.asLong())
+                        || !canReplacePartner(player, level, topPos, upper, creative)) {
                     rejected.add(entry.packedPos());
                     continue;
                 }
                 Item item = targetBlock.asItem();
+                List<Requirement> reqs = creative ? List.of() : List.of(new Requirement(item, 1));
                 if (!creative && (item == Items.AIR
-                        || !ServerInventoryHelper.consumeAll(player, List.of(new Requirement(item, 1)), allowShulkers))) {
+                        || !ServerInventoryHelper.hasAll(player.getInventory(), reqs, allowShulkers))) {
                     if (item != Items.AIR) lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     rejected.add(entry.packedPos());
                     continue;
                 }
+                boolean ok = placeAtomicPair(level, pos, sanitized, current, topPos, upper, oldTop)
+                        && level.getBlockState(pos).is(targetBlock)
+                        && level.getBlockState(topPos).is(targetBlock)
+                        && level.getBlockState(pos).getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER
+                        && level.getBlockState(topPos).getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER;
+                if (!ok || (!creative && !ServerInventoryHelper.consumeAll(player, reqs, allowShulkers))) {
+                    rollbackPair(level, pos, current, topPos, oldTop);
+                    if (!creative && item != Items.AIR) {
+                        lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
+                    }
+                    rejected.add(entry.packedPos());
+                    continue;
+                }
                 if (!creative) inventoryMutated = true;
-                BlockState upper = sanitized.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
-                level.setBlock(pos, sanitized, PLACE_FLAGS);
-                level.setBlock(topPos, upper, PLACE_FLAGS);
+                placedPartnerPositions.add(topPos.asLong());
                 placed++;
                 lastSoundPos = pos;
                 lastSoundState = sanitized;
                 continue;
             }
 
-            if (targetBlock instanceof BedBlock) {
-                if (sanitized.hasProperty(BedBlock.PART) && sanitized.getValue(BedBlock.PART) != BedPart.FOOT) {
+            if (isBedBlock(sanitized)) {
+                if (sanitized.getValue(BlockStateProperties.BED_PART) != BedPart.FOOT
+                        || !sanitized.hasProperty(HorizontalDirectionalBlock.FACING)) {
                     skipped++;
                     continue;
                 }
-                Direction facing = sanitized.getValue(BedBlock.FACING);
+                Direction facing = sanitized.getValue(HorizontalDirectionalBlock.FACING);
                 BlockPos headPos = pos.relative(facing);
-                BlockState headState = sanitized.setValue(BedBlock.PART, BedPart.HEAD);
-                if (!canReplacePartner(player, level, headPos, headState, creative)) {
+                BlockState oldHead = level.getBlockState(headPos);
+                BlockState headState = sanitizePartnerWaterlogged(
+                        sanitized.setValue(BlockStateProperties.BED_PART, BedPart.HEAD),
+                        oldHead,
+                        creative);
+                if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(headPos)) > maxReachSq
+                        || placedPartnerPositions.contains(headPos.asLong())
+                        || !canReplacePartner(player, level, headPos, headState, creative)) {
                     rejected.add(entry.packedPos());
                     continue;
                 }
                 Item item = targetBlock.asItem();
+                List<Requirement> reqs = creative ? List.of() : List.of(new Requirement(item, 1));
                 if (!creative && (item == Items.AIR
-                        || !ServerInventoryHelper.consumeAll(player, List.of(new Requirement(item, 1)), allowShulkers))) {
+                        || !ServerInventoryHelper.hasAll(player.getInventory(), reqs, allowShulkers))) {
                     if (item != Items.AIR) lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     rejected.add(entry.packedPos());
                     continue;
                 }
+                boolean ok = placeAtomicPair(level, pos, sanitized, current, headPos, headState, oldHead)
+                        && level.getBlockState(pos).is(targetBlock)
+                        && level.getBlockState(headPos).is(targetBlock)
+                        && level.getBlockState(pos).getValue(BlockStateProperties.BED_PART) == BedPart.FOOT
+                        && level.getBlockState(headPos).getValue(BlockStateProperties.BED_PART) == BedPart.HEAD;
+                if (!ok || (!creative && !ServerInventoryHelper.consumeAll(player, reqs, allowShulkers))) {
+                    rollbackPair(level, pos, current, headPos, oldHead);
+                    if (!creative && item != Items.AIR) {
+                        lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
+                    }
+                    rejected.add(entry.packedPos());
+                    continue;
+                }
                 if (!creative) inventoryMutated = true;
-                level.setBlock(pos, sanitized, PLACE_FLAGS);
-                level.setBlock(headPos, headState, PLACE_FLAGS);
+                placedPartnerPositions.add(headPos.asLong());
                 placed++;
                 lastSoundPos = pos;
                 lastSoundState = sanitized;
@@ -264,7 +313,8 @@ public final class ServerPrinterEngine {
             }
 
             // Standard / Double Slab / Potted Plant / Stackable / Tool-synthesized fresh placement
-            Outcome freshOut = consumeForFreshPlacement(player, level, sanitized, creative, allowShulkers, effectiveToolConv);
+            Outcome freshOut = placeAndConsumeFresh(
+                    player, level, pos, current, sanitized, creative, allowShulkers, effectiveToolConv);
             if (freshOut.mutatedInventory) inventoryMutated = true;
             if (freshOut.missingItemId != null) lastMissingItemId = freshOut.missingItemId;
             if (!freshOut.applied) {
@@ -272,7 +322,6 @@ public final class ServerPrinterEngine {
                 continue;
             }
 
-            level.setBlock(pos, sanitized, PLACE_FLAGS);
             if (effectiveSignCopy && entry.signData() != null) {
                 applySignText(level, pos, sanitized, entry.signData(), creative);
             }
@@ -381,17 +430,31 @@ public final class ServerPrinterEngine {
 
         // Pure orientation/property fix (0 items)
         if (!effectiveStateFix) return Outcome.skip();
-        if (block instanceof DoorBlock || block instanceof DoublePlantBlock) {
-            if (current.hasProperty(DoorBlock.HALF) && sanitized.hasProperty(DoorBlock.HALF)
-                    && current.getValue(DoorBlock.HALF) != sanitized.getValue(DoorBlock.HALF)) {
-                return Outcome.skip();
-            }
+        if (isBedBlock(sanitized)) {
+            return Outcome.skip(); // never rotate a single bed half in-place
         }
-        if (block instanceof BedBlock) {
-            if (current.hasProperty(BedBlock.PART) && sanitized.hasProperty(BedBlock.PART)
-                    && current.getValue(BedBlock.PART) != sanitized.getValue(BedBlock.PART)) {
+        if (block instanceof DoorBlock) {
+            if (!current.hasProperty(DoorBlock.HALF) || !sanitized.hasProperty(DoorBlock.HALF)
+                    || current.getValue(DoorBlock.HALF) != sanitized.getValue(DoorBlock.HALF)
+                    || !current.getValue(DoorBlock.FACING).equals(sanitized.getValue(DoorBlock.FACING))
+                    || current.getValue(DoorBlock.HINGE) != sanitized.getValue(DoorBlock.HINGE)) {
                 return Outcome.skip();
             }
+            DoubleBlockHalf half = current.getValue(DoorBlock.HALF);
+            BlockPos partnerPos = half == DoubleBlockHalf.LOWER ? pos.above() : pos.below();
+            BlockState partnerCur = level.getBlockState(partnerPos);
+            if (!partnerCur.is(block) || !partnerCur.hasProperty(DoorBlock.HALF)
+                    || partnerCur.getValue(DoorBlock.HALF) == half) {
+                return Outcome.skip();
+            }
+            level.setBlock(pos, sanitized, PLACE_FLAGS);
+            if (sanitized.hasProperty(DoorBlock.OPEN) && partnerCur.hasProperty(DoorBlock.OPEN)) {
+                level.setBlock(partnerPos, partnerCur.setValue(DoorBlock.OPEN, sanitized.getValue(DoorBlock.OPEN)), PLACE_FLAGS);
+            }
+            return Outcome.ok(true, false);
+        }
+        if (block instanceof DoublePlantBlock || sanitized.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
+            return Outcome.skip(); // never mutate half of a double plant in-place
         }
         level.setBlock(pos, sanitized, PLACE_FLAGS);
         return Outcome.ok(true, false);
@@ -460,37 +523,134 @@ public final class ServerPrinterEngine {
         return Outcome.ok(false, !creative);
     }
 
-    private static Outcome consumeForFreshPlacement(
+    public static boolean isBedBlock(BlockState state) {
+        return state != null && (state.getBlock() instanceof AbstractBedBlock
+                || state.hasProperty(BlockStateProperties.BED_PART));
+    }
+
+    public static boolean isTwoHighBlock(BlockState state) {
+        if (state == null || !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return false;
+        if (state.getBlock() instanceof PitcherCropBlock && state.hasProperty(PitcherCropBlock.AGE)
+                && state.getValue(PitcherCropBlock.AGE) == 0) {
+            return false;
+        }
+        return true;
+    }
+
+    private static BlockState sanitizePartnerWaterlogged(BlockState partnerState, BlockState partnerCurrent, boolean creative) {
+        if (!creative && partnerState.hasProperty(BlockStateProperties.WATERLOGGED)) {
+            boolean src = partnerCurrent != null
+                    && partnerCurrent.getFluidState().is(Fluids.WATER)
+                    && partnerCurrent.getFluidState().isSource();
+            return partnerState.setValue(BlockStateProperties.WATERLOGGED, src);
+        }
+        return partnerState;
+    }
+
+    private static boolean placeAtomicPair(
+            ServerLevel level,
+            BlockPos primaryPos,
+            BlockState primaryState,
+            BlockState oldPrimary,
+            BlockPos partnerPos,
+            BlockState partnerState,
+            BlockState oldPartner
+    ) {
+        if (!level.setBlock(primaryPos, primaryState, PLACE_FLAGS)) {
+            return false;
+        }
+        if (!level.setBlock(partnerPos, partnerState, PLACE_FLAGS)) {
+            level.setBlock(primaryPos, oldPrimary, PLACE_FLAGS);
+            return false;
+        }
+        return true;
+    }
+
+    private static void rollbackPair(
+            ServerLevel level,
+            BlockPos primaryPos,
+            BlockState oldPrimary,
+            BlockPos partnerPos,
+            BlockState oldPartner
+    ) {
+        level.setBlock(primaryPos, oldPrimary, PLACE_FLAGS);
+        level.setBlock(partnerPos, oldPartner, PLACE_FLAGS);
+    }
+
+    private record FreshPlan(List<Requirement> reqs, TagKey<Item> toolTag, String missingItemId) {}
+
+    private static Outcome placeAndConsumeFresh(
             ServerPlayer player,
             ServerLevel level,
+            BlockPos pos,
+            BlockState oldState,
             BlockState sanitized,
             boolean creative,
             boolean allowShulkers,
             boolean effectiveToolConv
     ) {
-        if (creative) return Outcome.ok(false, false);
+        if (creative) {
+            if (!level.setBlock(pos, sanitized, PLACE_FLAGS) || !level.getBlockState(pos).is(sanitized.getBlock())) {
+                level.setBlock(pos, oldState, PLACE_FLAGS);
+                return Outcome.reject(null);
+            }
+            return Outcome.ok(false, false);
+        }
+
+        FreshPlan plan = resolveFreshPlan(player, sanitized, allowShulkers, effectiveToolConv);
+        if (plan == null) {
+            return Outcome.reject(null);
+        }
+        if (plan.missingItemId != null) {
+            return Outcome.reject(plan.missingItemId);
+        }
+
+        ItemStack tool = plan.toolTag != null ? ServerInventoryHelper.findTool(player.getInventory(), plan.toolTag) : ItemStack.EMPTY;
+        if (plan.toolTag != null && tool.isEmpty()) {
+            return Outcome.reject("tool:" + plan.toolTag.location().getPath());
+        }
+        if (!plan.reqs.isEmpty() && !ServerInventoryHelper.hasAll(player.getInventory(), plan.reqs, allowShulkers)) {
+            Item first = plan.reqs.get(0).item();
+            return Outcome.reject(BuiltInRegistries.ITEM.getKey(first).toString());
+        }
+
+        if (!level.setBlock(pos, sanitized, PLACE_FLAGS) || !level.getBlockState(pos).is(sanitized.getBlock())) {
+            level.setBlock(pos, oldState, PLACE_FLAGS);
+            return Outcome.reject(null);
+        }
+
+        if (!plan.reqs.isEmpty() && !ServerInventoryHelper.consumeAll(player, plan.reqs, allowShulkers)) {
+            level.setBlock(pos, oldState, PLACE_FLAGS);
+            Item first = plan.reqs.get(0).item();
+            return Outcome.reject(BuiltInRegistries.ITEM.getKey(first).toString());
+        }
+        if (plan.toolTag != null) {
+            ServerInventoryHelper.damageTool(player, level, tool);
+        }
+        return Outcome.ok(false, true);
+    }
+
+    private static FreshPlan resolveFreshPlan(
+            ServerPlayer player,
+            BlockState sanitized,
+            boolean allowShulkers,
+            boolean effectiveToolConv
+    ) {
         Block block = sanitized.getBlock();
 
         // Double slab from air -> 2 slabs
         if (block instanceof SlabBlock && sanitized.hasProperty(SlabBlock.TYPE)
                 && sanitized.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
             Item item = block.asItem();
-            if (item != Items.AIR && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(item, 2)), allowShulkers)) {
-                return Outcome.ok(false, true);
-            }
-            return Outcome.reject(item == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
+            if (item == Items.AIR) return null;
+            return new FreshPlan(List.of(new Requirement(item, 2)), null, null);
         }
 
         // Potted plant from air -> 1 flower pot + 1 plant
         if (block instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
             Item plantItem = pot.getPotted().asItem();
-            if (plantItem != Items.AIR) {
-                List<Requirement> reqs = List.of(new Requirement(Items.FLOWER_POT, 1), new Requirement(plantItem, 1));
-                if (ServerInventoryHelper.consumeAll(player, reqs, allowShulkers)) {
-                    return Outcome.ok(false, true);
-                }
-                return Outcome.reject(BuiltInRegistries.ITEM.getKey(plantItem).toString());
-            }
+            if (plantItem == Items.AIR) return null;
+            return new FreshPlan(List.of(new Requirement(Items.FLOWER_POT, 1), new Requirement(plantItem, 1)), null, null);
         }
 
         // Stackable count blocks
@@ -498,29 +658,22 @@ public final class ServerPrinterEngine {
         if (countProp != null) {
             int count = sanitized.getValue(countProp);
             Item item = block.asItem();
-            if (item != Items.AIR && count > 0
-                    && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(item, count)), allowShulkers)) {
-                return Outcome.ok(false, true);
-            }
-            return Outcome.reject(item == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
+            if (item == Items.AIR || count <= 0) return null;
+            return new FreshPlan(List.of(new Requirement(item, count)), null, null);
         }
 
         // Multiface blocks
         if (block instanceof MultifaceBlock) {
             int count = Math.max(1, PrinterBlockRules.multifaceActiveCount(sanitized));
             Item item = block.asItem();
-            if (item != Items.AIR
-                    && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(item, count)), allowShulkers)) {
-                return Outcome.ok(false, true);
-            }
-            return Outcome.reject(item == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
+            if (item == Items.AIR) return null;
+            return new FreshPlan(List.of(new Requirement(item, count)), null, null);
         }
 
         // Direct item first
         Item direct = block.asItem();
-        if (direct != Items.AIR
-                && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(direct, 1)), allowShulkers)) {
-            return Outcome.ok(false, true);
+        if (direct != Items.AIR && ServerInventoryHelper.hasAll(player.getInventory(), List.of(new Requirement(direct, 1)), allowShulkers)) {
+            return new FreshPlan(List.of(new Requirement(direct, 1)), null, null);
         }
 
         // Fallback tool synthesis from raw material
@@ -528,32 +681,22 @@ public final class ServerPrinterEngine {
             Block rawLog = PrinterBlockRules.strippableToRaw().get(block);
             if (rawLog != null) {
                 Item rawItem = rawLog.asItem();
-                ItemStack axe = ServerInventoryHelper.findTool(player.getInventory(), ItemTags.AXES);
-                if (rawItem != Items.AIR && !axe.isEmpty()
-                        && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(rawItem, 1)), allowShulkers)) {
-                    ServerInventoryHelper.damageTool(player, level, axe);
-                    return Outcome.ok(false, true);
+                if (rawItem != Items.AIR && !ServerInventoryHelper.findTool(player.getInventory(), ItemTags.AXES).isEmpty()
+                        && ServerInventoryHelper.hasAll(player.getInventory(), List.of(new Requirement(rawItem, 1)), allowShulkers)) {
+                    return new FreshPlan(List.of(new Requirement(rawItem, 1)), ItemTags.AXES, null);
                 }
             }
-            if (block == Blocks.FARMLAND) {
-                ItemStack hoe = ServerInventoryHelper.findTool(player.getInventory(), ItemTags.HOES);
-                if (!hoe.isEmpty()
-                        && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(Items.DIRT, 1)), allowShulkers)) {
-                    ServerInventoryHelper.damageTool(player, level, hoe);
-                    return Outcome.ok(false, true);
-                }
+            if (block == Blocks.FARMLAND && !ServerInventoryHelper.findTool(player.getInventory(), ItemTags.HOES).isEmpty()
+                    && ServerInventoryHelper.hasAll(player.getInventory(), List.of(new Requirement(Items.DIRT, 1)), allowShulkers)) {
+                return new FreshPlan(List.of(new Requirement(Items.DIRT, 1)), ItemTags.HOES, null);
             }
-            if (block == Blocks.DIRT_PATH) {
-                ItemStack shovel = ServerInventoryHelper.findTool(player.getInventory(), ItemTags.SHOVELS);
-                if (!shovel.isEmpty()
-                        && ServerInventoryHelper.consumeAll(player, List.of(new Requirement(Items.DIRT, 1)), allowShulkers)) {
-                    ServerInventoryHelper.damageTool(player, level, shovel);
-                    return Outcome.ok(false, true);
-                }
+            if (block == Blocks.DIRT_PATH && !ServerInventoryHelper.findTool(player.getInventory(), ItemTags.SHOVELS).isEmpty()
+                    && ServerInventoryHelper.hasAll(player.getInventory(), List.of(new Requirement(Items.DIRT, 1)), allowShulkers)) {
+                return new FreshPlan(List.of(new Requirement(Items.DIRT, 1)), ItemTags.SHOVELS, null);
             }
         }
 
-        return Outcome.reject(direct == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(direct).toString());
+        return new FreshPlan(List.of(), null, direct == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(direct).toString());
     }
 
     private static boolean canReplacePartner(
@@ -592,6 +735,108 @@ public final class ServerPrinterEngine {
     }
 
     /**
+     * Computes exact survival item requirements for client-side pre-filtering and per-batch stock budgeting.
+     * Returns {@code null} when placement is not possible (e.g. missing required tool or non-matching block),
+     * or an empty list when placement/fix is free (0 items).
+     */
+    public static List<Requirement> requirementsForClient(
+            net.minecraft.client.player.LocalPlayer player,
+            BlockState sanitized,
+            BlockState current,
+            boolean allowToolConv,
+            java.util.Map<Item, Integer> availableCounts
+    ) {
+        if (player == null || player.hasInfiniteMaterials()) return List.of();
+        Block block = sanitized.getBlock();
+        var inv = player.getInventory();
+
+        if (current.getBlock() == block) {
+            if (block instanceof SlabBlock && current.hasProperty(SlabBlock.TYPE) && sanitized.hasProperty(SlabBlock.TYPE)
+                    && current.getValue(SlabBlock.TYPE) != SlabType.DOUBLE
+                    && sanitized.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
+                Item item = block.asItem();
+                return item == Items.AIR ? null : List.of(new Requirement(item, 1));
+            }
+            IntegerProperty cp = PrinterBlockRules.stackCountProperty(sanitized);
+            if (cp != null && current.hasProperty(cp)) {
+                int delta = sanitized.getValue(cp) - current.getValue(cp);
+                if (delta > 0) {
+                    Item item = block.asItem();
+                    return item == Items.AIR ? null : List.of(new Requirement(item, delta));
+                }
+            }
+            if (block instanceof MultifaceBlock) {
+                int delta = PrinterBlockRules.multifaceActiveCount(sanitized) - PrinterBlockRules.multifaceActiveCount(current);
+                if (delta > 0) {
+                    Item item = block.asItem();
+                    return item == Items.AIR ? null : List.of(new Requirement(item, delta));
+                }
+            }
+            return List.of(); // pure orientation/state fix is free
+        }
+
+        if (!current.isAir() && !current.canBeReplaced()) {
+            if (current.getBlock() == Blocks.FLOWER_POT && block instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
+                Item plant = pot.getPotted().asItem();
+                return plant == Items.AIR ? null : List.of(new Requirement(plant, 1));
+            }
+            if (!allowToolConv) return null;
+            Block raw = PrinterBlockRules.strippableToRaw().get(block);
+            if (raw != null && raw == current.getBlock()) {
+                return !ServerInventoryHelper.findTool(inv, ItemTags.AXES).isEmpty() ? List.of() : null;
+            }
+            if (block == Blocks.FARMLAND && PrinterBlockRules.TILLABLE_SOURCE_BLOCKS.contains(current.getBlock())) {
+                return !ServerInventoryHelper.findTool(inv, ItemTags.HOES).isEmpty() ? List.of() : null;
+            }
+            if (block == Blocks.DIRT_PATH && PrinterBlockRules.FLATTENABLE_SOURCE_BLOCKS.contains(current.getBlock())) {
+                return !ServerInventoryHelper.findTool(inv, ItemTags.SHOVELS).isEmpty() ? List.of() : null;
+            }
+            return null;
+        }
+
+        if (block instanceof SlabBlock && sanitized.hasProperty(SlabBlock.TYPE)
+                && sanitized.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
+            Item item = block.asItem();
+            return item == Items.AIR ? null : List.of(new Requirement(item, 2));
+        }
+        if (block instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
+            Item plant = pot.getPotted().asItem();
+            return plant == Items.AIR ? null : List.of(new Requirement(Items.FLOWER_POT, 1), new Requirement(plant, 1));
+        }
+        IntegerProperty cp = PrinterBlockRules.stackCountProperty(sanitized);
+        if (cp != null) {
+            Item item = block.asItem();
+            int count = sanitized.getValue(cp);
+            return (item == Items.AIR || count <= 0) ? null : List.of(new Requirement(item, count));
+        }
+        if (block instanceof MultifaceBlock) {
+            Item item = block.asItem();
+            int count = Math.max(1, PrinterBlockRules.multifaceActiveCount(sanitized));
+            return item == Items.AIR ? null : List.of(new Requirement(item, count));
+        }
+
+        Item direct = block.asItem();
+        if (direct != Items.AIR && availableCounts.getOrDefault(direct, 0) >= 1) {
+            return List.of(new Requirement(direct, 1));
+        }
+        if (allowToolConv) {
+            Block raw = PrinterBlockRules.strippableToRaw().get(block);
+            if (raw != null && raw.asItem() != Items.AIR
+                    && !ServerInventoryHelper.findTool(inv, ItemTags.AXES).isEmpty()
+                    && availableCounts.getOrDefault(raw.asItem(), 0) >= 1) {
+                return List.of(new Requirement(raw.asItem(), 1));
+            }
+            if (block == Blocks.FARMLAND && !ServerInventoryHelper.findTool(inv, ItemTags.HOES).isEmpty()) {
+                return List.of(new Requirement(Items.DIRT, 1));
+            }
+            if (block == Blocks.DIRT_PATH && !ServerInventoryHelper.findTool(inv, ItemTags.SHOVELS).isEmpty()) {
+                return List.of(new Requirement(Items.DIRT, 1));
+            }
+        }
+        return direct == Items.AIR ? null : List.of(new Requirement(direct, 1));
+    }
+
+    /**
      * Checks client-side whether the player inventory holds the items/tools required for a fresh placement.
      * Used by {@link LiskovPrinterClient} to avoid sending doomed placement entries.
      */
@@ -603,93 +848,12 @@ public final class ServerPrinterEngine {
             boolean allowToolConv
     ) {
         if (player == null || player.hasInfiniteMaterials()) return true;
-        Block block = sanitized.getBlock();
-        var inv = player.getInventory();
-
-        if (current.getBlock() == block) {
-            if (block instanceof SlabBlock && current.hasProperty(SlabBlock.TYPE) && sanitized.hasProperty(SlabBlock.TYPE)
-                    && current.getValue(SlabBlock.TYPE) != SlabType.DOUBLE
-                    && sanitized.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
-                Item item = block.asItem();
-                return item != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(item, 1)), allowShulkers);
-            }
-            IntegerProperty cp = PrinterBlockRules.stackCountProperty(sanitized);
-            if (cp != null && current.hasProperty(cp)) {
-                int delta = sanitized.getValue(cp) - current.getValue(cp);
-                if (delta > 0) {
-                    Item item = block.asItem();
-                    return item != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(item, delta)), allowShulkers);
-                }
-            }
-            if (block instanceof MultifaceBlock) {
-                int delta = PrinterBlockRules.multifaceActiveCount(sanitized) - PrinterBlockRules.multifaceActiveCount(current);
-                if (delta > 0) {
-                    Item item = block.asItem();
-                    return item != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(item, delta)), allowShulkers);
-                }
-            }
-            return true; // pure orientation/state fix is free
+        var counts = ServerInventoryHelper.snapshotCounts(player.getInventory(), allowShulkers);
+        List<Requirement> reqs = requirementsForClient(player, sanitized, current, allowToolConv, counts);
+        if (reqs == null) return false;
+        for (Requirement r : reqs) {
+            if (counts.getOrDefault(r.item(), 0) < r.count()) return false;
         }
-
-        if (!current.isAir() && !current.canBeReplaced()) {
-            if (current.getBlock() == Blocks.FLOWER_POT && block instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
-                Item plant = pot.getPotted().asItem();
-                return plant != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(plant, 1)), allowShulkers);
-            }
-            if (!allowToolConv) return false;
-            Block raw = PrinterBlockRules.strippableToRaw().get(block);
-            if (raw != null && raw == current.getBlock()) {
-                return !ServerInventoryHelper.findTool(inv, ItemTags.AXES).isEmpty();
-            }
-            if (block == Blocks.FARMLAND && PrinterBlockRules.TILLABLE_SOURCE_BLOCKS.contains(current.getBlock())) {
-                return !ServerInventoryHelper.findTool(inv, ItemTags.HOES).isEmpty();
-            }
-            if (block == Blocks.DIRT_PATH && PrinterBlockRules.FLATTENABLE_SOURCE_BLOCKS.contains(current.getBlock())) {
-                return !ServerInventoryHelper.findTool(inv, ItemTags.SHOVELS).isEmpty();
-            }
-            return false;
-        }
-
-        if (block instanceof SlabBlock && sanitized.hasProperty(SlabBlock.TYPE)
-                && sanitized.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) {
-            Item item = block.asItem();
-            return item != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(item, 2)), allowShulkers);
-        }
-        if (block instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
-            Item plant = pot.getPotted().asItem();
-            return plant != Items.AIR && ServerInventoryHelper.hasAll(
-                    inv, List.of(new Requirement(Items.FLOWER_POT, 1), new Requirement(plant, 1)), allowShulkers);
-        }
-        IntegerProperty cp = PrinterBlockRules.stackCountProperty(sanitized);
-        if (cp != null) {
-            Item item = block.asItem();
-            return item != Items.AIR && ServerInventoryHelper.hasAll(
-                    inv, List.of(new Requirement(item, sanitized.getValue(cp))), allowShulkers);
-        }
-        if (block instanceof MultifaceBlock) {
-            Item item = block.asItem();
-            int count = Math.max(1, PrinterBlockRules.multifaceActiveCount(sanitized));
-            return item != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(item, count)), allowShulkers);
-        }
-
-        Item direct = block.asItem();
-        if (direct != Items.AIR && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(direct, 1)), allowShulkers)) {
-            return true;
-        }
-        if (allowToolConv) {
-            Block raw = PrinterBlockRules.strippableToRaw().get(block);
-            if (raw != null && raw.asItem() != Items.AIR
-                    && !ServerInventoryHelper.findTool(inv, ItemTags.AXES).isEmpty()
-                    && ServerInventoryHelper.hasAll(inv, List.of(new Requirement(raw.asItem(), 1)), allowShulkers)) {
-                return true;
-            }
-            if (block == Blocks.FARMLAND && !ServerInventoryHelper.findTool(inv, ItemTags.HOES).isEmpty()) {
-                return ServerInventoryHelper.hasAll(inv, List.of(new Requirement(Items.DIRT, 1)), allowShulkers);
-            }
-            if (block == Blocks.DIRT_PATH && !ServerInventoryHelper.findTool(inv, ItemTags.SHOVELS).isEmpty()) {
-                return ServerInventoryHelper.hasAll(inv, List.of(new Requirement(Items.DIRT, 1)), allowShulkers);
-            }
-        }
-        return false;
+        return true;
     }
 }

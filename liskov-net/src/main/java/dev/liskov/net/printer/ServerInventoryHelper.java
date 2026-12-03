@@ -15,6 +15,7 @@ import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -106,6 +107,83 @@ public final class ServerInventoryHelper {
         if (player == null) return;
         player.getInventory().setChanged();
         player.inventoryMenu.broadcastChanges();
+        if (player.containerMenu != player.inventoryMenu) {
+            player.containerMenu.broadcastChanges();
+        }
+    }
+
+    /**
+     * Snapshots total item counts across hotbar, main inventory, offhand, and (if enabled) Shulker Boxes.
+     */
+    public static Map<Item, Integer> snapshotCounts(Inventory inv, boolean allowShulkers) {
+        Map<Item, Integer> counts = new HashMap<>();
+        if (inv == null) return counts;
+        for (int slot = 0; slot < 36; slot++) {
+            addStackCount(inv.getItem(slot), counts);
+        }
+        addStackCount(inv.getItem(Inventory.SLOT_OFFHAND), counts);
+        if (allowShulkers) {
+            for (int slot = 0; slot < 36; slot++) {
+                addShulkerCounts(inv.getItem(slot), counts);
+            }
+            addShulkerCounts(inv.getItem(Inventory.SLOT_OFFHAND), counts);
+        }
+        return counts;
+    }
+
+    /**
+     * Computes a lightweight fingerprint of all Shulker Box item contents in {@code inv}
+     * so client-side rejection caches invalidate immediately when shulkers are added, moved, or updated.
+     */
+    public static int shulkerFingerprint(Inventory inv) {
+        if (inv == null) return 0;
+        int h = 1;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack st = inv.getItem(slot);
+            if (isSingleShulkerBox(st)) {
+                ItemContainerContents c = st.get(DataComponents.CONTAINER);
+                h = 31 * h + slot;
+                h = 31 * h + (c == null ? 0 : c.hashCode());
+            }
+        }
+        ItemStack off = inv.getItem(Inventory.SLOT_OFFHAND);
+        if (isSingleShulkerBox(off)) {
+            ItemContainerContents c = off.get(DataComponents.CONTAINER);
+            h = 31 * h + Inventory.SLOT_OFFHAND;
+            h = 31 * h + (c == null ? 0 : c.hashCode());
+        }
+        return h;
+    }
+
+    /**
+     * Returns {@code true} only for plain consumable stacks. Shulker Boxes never are, empty or not: they
+     * are the player's storage, and placing one as a plain block destroys what is inside. Bundles and
+     * Beehives that hold something are not used either.
+     */
+    public static boolean isConsumableBuildingStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (isShulkerBoxItem(stack)) return false;
+        ItemContainerContents container = stack.get(DataComponents.CONTAINER);
+        if (container != null && container.size() > 0) return false;
+        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        if (bundle != null && !bundle.isEmpty()) return false;
+        Bees bees = stack.get(DataComponents.BEES);
+        if (bees != null && !bees.bees().isEmpty()) return false;
+        return true;
+    }
+
+    private static void addStackCount(ItemStack stack, Map<Item, Integer> counts) {
+        if (!isConsumableBuildingStack(stack)) return;
+        counts.merge(stack.getItem(), stack.getCount(), Integer::sum);
+    }
+
+    private static void addShulkerCounts(ItemStack shulker, Map<Item, Integer> counts) {
+        if (!isSingleShulkerBox(shulker)) return;
+        ItemContainerContents contents = shulker.get(DataComponents.CONTAINER);
+        if (contents == null || contents.size() == 0) return;
+        for (ItemStack copy : (Iterable<ItemStack>) contents.nonEmptyItemCopyStream()::iterator) {
+            addStackCount(copy, counts);
+        }
     }
 
     private static boolean isUsableTool(ItemStack st, TagKey<Item> toolTag) {
@@ -122,31 +200,8 @@ public final class ServerInventoryHelper {
         return map;
     }
 
-    /**
-     * Whether the printer may use {@code stack} as building material. Shulker Boxes never are, empty or
-     * not: they are the player's storage, and placing one as a plain block destroys what is inside (and
-     * the box the printer was just taking blocks out of would be placed too). Bundles and beehives that
-     * hold something are not used either.
-     */
-    public static boolean isBuildingMaterial(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return false;
-        if (isShulkerBoxItem(stack)) return false;
-        ItemContainerContents container = stack.get(DataComponents.CONTAINER);
-        if (container != null && container.size() > 0) return false;
-        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
-        if (bundle != null && !bundle.isEmpty()) return false;
-        Bees bees = stack.get(DataComponents.BEES);
-        return bees == null || bees.bees().isEmpty();
-    }
-
-    public static boolean isShulkerBoxItem(ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return false;
-        if (stack.is(ItemTags.SHULKER_BOXES)) return true;
-        return stack.getItem() instanceof BlockItem bi && bi.getBlock() instanceof ShulkerBoxBlock;
-    }
-
     private static void subtractFromStack(ItemStack stack, Map<Item, Integer> remaining) {
-        if (!isBuildingMaterial(stack)) return;
+        if (!isConsumableBuildingStack(stack)) return;
         Integer need = remaining.get(stack.getItem());
         if (need == null) return;
         int left = need - stack.getCount();
@@ -166,7 +221,7 @@ public final class ServerInventoryHelper {
 
     private static void consumeFromSlot(Inventory inv, int slot, Map<Item, Integer> needed) {
         ItemStack stack = inv.getItem(slot);
-        if (!isBuildingMaterial(stack)) return;
+        if (!isConsumableBuildingStack(stack)) return;
         Integer need = needed.get(stack.getItem());
         if (need == null) return;
 
@@ -192,7 +247,7 @@ public final class ServerInventoryHelper {
         boolean changed = false;
         for (int i = 0; i < slots.size() && !needed.isEmpty(); i++) {
             ItemStack st = slots.get(i);
-            if (!isBuildingMaterial(st)) continue;
+            if (!isConsumableBuildingStack(st)) continue;
             Integer need = needed.get(st.getItem());
             if (need == null) continue;
 
@@ -210,6 +265,12 @@ public final class ServerInventoryHelper {
         if (changed) {
             shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(slots));
         }
+    }
+
+    public static boolean isShulkerBoxItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.is(ItemTags.SHULKER_BOXES)) return true;
+        return stack.getItem() instanceof BlockItem bi && bi.getBlock() instanceof ShulkerBoxBlock;
     }
 
     private static boolean isSingleShulkerBox(ItemStack stack) {

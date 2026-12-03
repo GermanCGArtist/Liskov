@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Queue;
 
 /**
  * Zero-compile-dependency reflection bridge to Litematica ({@code litematica}) and
@@ -34,6 +35,10 @@ public final class LitematicaPrinterBridge {
     private static Method getBooleanValueMethod;
     private static Method getDoubleValueMethod;
     private static Method isKeybindPressedMethod;
+
+    private static Field printerActionHandlerField;
+    private static Field actionQueueField;
+    private static Field lookActionField;
 
     private LitematicaPrinterBridge() {}
 
@@ -173,6 +178,33 @@ public final class LitematicaPrinterBridge {
             return Boolean.TRUE.equals(isKeybindPressedMethod.invoke(keybindPrint));
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    /**
+     * Clears any queued client-side {@code litematica_printer} actions so no stale right-clicks fire
+     * after Liskov's server-side printer takes over.
+     */
+    public static void clearPendingActions(Object printerInstance) {
+        if (printerInstance == null || !isPrinterModLoaded()) return;
+        try {
+            if (printerActionHandlerField == null) {
+                printerActionHandlerField = printerInstance.getClass().getField("actionHandler");
+                Class<?> ahCls = printerActionHandlerField.getType();
+                Field qf = ahCls.getDeclaredField("actionQueue");
+                qf.setAccessible(true);
+                actionQueueField = qf;
+                lookActionField = ahCls.getField("lookAction");
+            }
+            Object ah = printerActionHandlerField.get(printerInstance);
+            if (ah == null) return;
+            if (actionQueueField != null && actionQueueField.get(ah) instanceof Queue<?> q && !q.isEmpty()) {
+                q.clear();
+            }
+            if (lookActionField != null) {
+                lookActionField.set(ah, null);
+            }
+        } catch (Throwable ignored) {
         }
     }
 }

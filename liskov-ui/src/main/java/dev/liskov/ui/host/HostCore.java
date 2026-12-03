@@ -49,6 +49,7 @@ public final class HostCore {
 
     private static final boolean[] SDL_KEYS_DOWN = new boolean[512];
     private static final boolean[] BUTTONS_DOWN = new boolean[8];
+    private static final boolean[] IMGUI_CONSUMED_BUTTON = new boolean[8];
     private static double mouseX, mouseY;
     private static double virtualX, virtualY;
 
@@ -195,6 +196,7 @@ public final class HostCore {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.mouseHandler != null && mc.mouseHandler.isMouseGrabbed()) {
             mc.mouseHandler.releaseMouse();
+            net.minecraft.client.KeyMapping.releaseAll();
         }
         if (!cursorCaptured && !SDLMouse.SDL_CursorVisible()) {
             SDLMouse.SDL_ShowCursor();
@@ -530,6 +532,24 @@ public final class HostCore {
         int button = InputMap.glfwButton(sdlButton), action = InputMap.glfwAction(mcAction), mods = InputMap.glfwMods(sdlMods);
         if (button >= 0 && button < BUTTONS_DOWN.length) BUTTONS_DOWN[button] = action != InputMap.GLFW_RELEASE;
         Minecraft mc = Minecraft.getInstance();
+        if (action == InputMap.GLFW_RELEASE) {
+            boolean consumedPress = button >= 0 && button < IMGUI_CONSUMED_BUTTON.length && IMGUI_CONSUMED_BUTTON[button];
+            if (button >= 0 && button < IMGUI_CONSUMED_BUTTON.length) IMGUI_CONSUMED_BUTTON[button] = false;
+            if (initialized && !disabled && mc != null && mc.getWindow() != null && window == mc.getWindow().handle()) {
+                ImGui.setCurrentContext(ctx);
+                if (button >= 0 && button < 5) {
+                    ImGui.getIO().addMouseButtonEvent(button, false);
+                }
+                for (UiLayer l : visibleLayers()) {
+                    try {
+                        l.onMouseButton(button, action, mods);
+                    } catch (Throwable t) {
+                        fail(l, t);
+                    }
+                }
+            }
+            return consumedPress;
+        }
         if (!routing(window, mc) || mc.mouseHandler.isMouseGrabbed()) return false;
         boolean wants = false;
         for (UiLayer l : visibleLayers()) {
@@ -540,13 +560,16 @@ public final class HostCore {
             }
         }
         ImGui.setCurrentContext(ctx);
-        if (wants || action == InputMap.GLFW_RELEASE) {
+        if (wants) {
+            if (button >= 0 && button < IMGUI_CONSUMED_BUTTON.length) {
+                IMGUI_CONSUMED_BUTTON[button] = true;
+            }
             if (button >= 0 && button < 5) {
-                ImGui.getIO().addMouseButtonEvent(button, action == InputMap.GLFW_PRESS);
+                ImGui.getIO().addMouseButtonEvent(button, true);
             }
             for (UiLayer l : visibleLayers()) {
                 try {
-                    if (action == InputMap.GLFW_RELEASE || l.wantsMouse()) l.onMouseButton(button, action, mods);
+                    if (l.wantsMouse()) l.onMouseButton(button, action, mods);
                 } catch (Throwable t) {
                     fail(l, t);
                 }

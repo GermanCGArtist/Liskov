@@ -6,6 +6,7 @@ import dev.liskov.net.printer.PrinterPayloads.PrinterAckS2C;
 import dev.liskov.net.printer.PrinterPayloads.PrinterBatchC2S;
 import dev.liskov.net.printer.PrinterPayloads.PrinterCapsS2C;
 import dev.liskov.net.printer.PrinterPayloads.SignPayload;
+import dev.liskov.net.printer.ServerInventoryHelper.Requirement;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -13,17 +14,19 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -70,6 +73,9 @@ public final class LiskovPrinterClient {
     private final Map<Long, Long> inFlightUntilTick = new ConcurrentHashMap<>();
     private final Map<Long, Long> rejectedUntilTick = new ConcurrentHashMap<>();
     private long lastScannedGameTime = Long.MIN_VALUE;
+    private Level lastLevel;
+    private int lastInventoryTimesChanged = Integer.MIN_VALUE;
+    private int lastShulkerContentHash = 0;
 
     // Telemetry
     private final Deque<RateSample> recentSamples = new ArrayDeque<>();
@@ -82,6 +88,7 @@ public final class LiskovPrinterClient {
 
     private record Candidate(
             BlockPos pos,
+            BlockPos partnerPos,
             BlockState targetState,
             boolean supportFirst,
             double distSq,
@@ -109,6 +116,9 @@ public final class LiskovPrinterClient {
             inFlightUntilTick.clear();
             rejectedUntilTick.clear();
             lastScannedGameTime = Long.MIN_VALUE;
+            lastLevel = null;
+            lastInventoryTimesChanged = Integer.MIN_VALUE;
+            lastShulkerContentHash = 0;
             synchronized (recentSamples) {
                 recentSamples.clear();
             }
@@ -277,6 +287,8 @@ public final class LiskovPrinterClient {
     public void onPrinterTickHook() {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.level == null) return;
+        // Pause printing while any GUI screen (inventory, chest, shulker box, pause screen) is open
+        if (mc.gui != null && mc.gui.screen() != null) return;
         LocalPlayer player = mc.player;
         if (!isEffectivelyActive()) return;
         if (!LitematicaPrinterBridge.isPrinterHotkeysActive()) return;
@@ -285,9 +297,24 @@ public final class LiskovPrinterClient {
         Level schematicWorld = LitematicaPrinterBridge.getSchematicWorld();
         if (schematicWorld == null) return;
 
+        if (mc.level != lastLevel) {
+            lastLevel = mc.level;
+            lastScannedGameTime = Long.MIN_VALUE;
+            inFlightUntilTick.clear();
+            rejectedUntilTick.clear();
+        }
+
         long nowTick = mc.level.getGameTime();
         if (nowTick == lastScannedGameTime) return;
         lastScannedGameTime = nowTick;
+
+        int invVer = player.getInventory().getTimesChanged();
+        int shulkerHash = ServerInventoryHelper.shulkerFingerprint(player.getInventory());
+        if (invVer != lastInventoryTimesChanged || shulkerHash != lastShulkerContentHash) {
+            lastInventoryTimesChanged = invVer;
+            lastShulkerContentHash = shulkerHash;
+            rejectedUntilTick.clear();
+        }
 
         pruneExpired(nowTick);
 
@@ -304,6 +331,10 @@ public final class LiskovPrinterClient {
         boolean toolConv = caps.allowToolConversions() && LitematicaPrinterBridge.getPrinterModStripLogs();
         boolean stateFix = caps.allowStateFix() && fixWrongStates;
         boolean signCopy = caps.allowSignTextCopy() && copySignText && LitematicaPrinterBridge.getPrinterModInteractBlocks();
+
+        Map<Item, Integer> availableCounts = creative
+                ? Map.of()
+                : ServerInventoryHelper.snapshotCounts(player.getInventory(), allowShulkers);
 
         Vec3 eyePos = player.getEyePosition();
         BlockPos center = player.blockPosition();
@@ -341,27 +372,62 @@ public final class LiskovPrinterClient {
                     if (sanitized == null || current.equals(sanitized)) continue;
 
                     Block targetBlock = sanitized.getBlock();
-                    if ((targetBlock instanceof DoorBlock || targetBlock instanceof DoublePlantBlock)
-                            && sanitized.hasProperty(DoorBlock.HALF)
-                            && sanitized.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) {
-                        continue;
-                    }
-                    if (targetBlock instanceof BedBlock
-                            && sanitized.hasProperty(BedBlock.PART)
-                            && sanitized.getValue(BedBlock.PART) != BedPart.FOOT) {
-                        continue;
+                    BlockPos partnerPos = null;
+                    if (ServerPrinterEngine.isTwoHighBlock(sanitized)) {
+                        if (sanitized.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) != DoubleBlockHalf.LOWER) {
+                            continue;
+                        }
+                        partnerPos = pos.above();
+                        if (!mc.level.isInWorldBounds(partnerPos) || eyePos.distanceToSqr(Vec3.atCenterOf(partnerPos)) > effReachSq) {
+                            continue;
+                        }
+                        BlockState schTop = schematicWorld.getBlockState(partnerPos);
+                        if (!schTop.is(targetBlock) || !schTop.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                                || schTop.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) != DoubleBlockHalf.UPPER) {
+                            continue;
+                        }
+                    } else if (ServerPrinterEngine.isBedBlock(sanitized)) {
+                        if (sanitized.getValue(BlockStateProperties.BED_PART) != BedPart.FOOT
+                                || !sanitized.hasProperty(HorizontalDirectionalBlock.FACING)) {
+                            continue;
+                        }
+                        partnerPos = pos.relative(sanitized.getValue(HorizontalDirectionalBlock.FACING));
+                        if (!mc.level.isInWorldBounds(partnerPos) || eyePos.distanceToSqr(Vec3.atCenterOf(partnerPos)) > effReachSq) {
+                            continue;
+                        }
+                        BlockState schHead = schematicWorld.getBlockState(partnerPos);
+                        if (!schHead.is(targetBlock) || !schHead.hasProperty(BlockStateProperties.BED_PART)
+                                || schHead.getValue(BlockStateProperties.BED_PART) != BedPart.HEAD) {
+                            continue;
+                        }
                     }
 
-                    if (!creative && !ServerPrinterEngine.clientHasMaterials(player, sanitized, current, allowShulkers, toolConv)) {
-                        continue;
+                    if (!creative) {
+                        List<Requirement> reqs = ServerPrinterEngine.requirementsForClient(
+                                player, sanitized, current, toolConv, availableCounts);
+                        if (reqs == null || !hasCounts(availableCounts, reqs)) {
+                            continue;
+                        }
                     }
 
                     if (!current.isAir() && !current.canBeReplaced()) {
                         // Either same-block state fix or special conversion
-                        if (current.getBlock() == targetBlock && !stateFix
-                                && PrinterBlockRules.stackCountProperty(sanitized) == null
-                                && !(targetBlock instanceof net.minecraft.world.level.block.SlabBlock)) {
-                            continue;
+                        if (current.getBlock() == targetBlock) {
+                            if (ServerPrinterEngine.isBedBlock(sanitized)
+                                    || targetBlock instanceof DoublePlantBlock
+                                    || (sanitized.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && !(targetBlock instanceof DoorBlock))) {
+                                continue;
+                            }
+                            if (targetBlock instanceof DoorBlock && (!current.hasProperty(DoorBlock.HALF)
+                                    || current.getValue(DoorBlock.HALF) != sanitized.getValue(DoorBlock.HALF)
+                                    || !current.getValue(DoorBlock.FACING).equals(sanitized.getValue(DoorBlock.FACING))
+                                    || current.getValue(DoorBlock.HINGE) != sanitized.getValue(DoorBlock.HINGE))) {
+                                continue;
+                            }
+                            if (!stateFix && PrinterBlockRules.stackCountProperty(sanitized) == null
+                                    && !(targetBlock instanceof net.minecraft.world.level.block.SlabBlock)) {
+                                continue;
+                            }
                         }
                     } else {
                         if (current.getFluidState().isSource() && !replaceFluids) continue;
@@ -369,13 +435,26 @@ public final class LiskovPrinterClient {
                                 && !mc.level.isUnobstructed(sanitized, pos, CollisionContext.of(player))) {
                             continue;
                         }
+                        if (partnerPos != null) {
+                            if (isOnCooldown(partnerPos.asLong(), nowTick)) continue;
+                            BlockState partnerCur = mc.level.getBlockState(partnerPos);
+                            if ((!partnerCur.isAir() && !partnerCur.canBeReplaced())
+                                    || (!creative && partnerCur.getFluidState().isSource())) {
+                                continue;
+                            }
+                            if (!sanitized.getCollisionShape(mc.level, partnerPos).isEmpty()
+                                    && !mc.level.isUnobstructed(sanitized, partnerPos, CollisionContext.of(player))) {
+                                continue;
+                            }
+                        }
                     }
 
                     boolean supportFirst = current.isAir()
                             && !(targetBlock instanceof FallingBlock)
+                            && partnerPos == null
                             && sanitized.isCollisionShapeFullBlock(schematicWorld, pos);
                     SignPayload signData = signCopy ? extractSignPayload(schematicWorld, pos) : null;
-                    candidates.add(new Candidate(pos, sanitized, supportFirst, distSq, signData));
+                    candidates.add(new Candidate(pos, partnerPos, sanitized, supportFirst, distSq, signData));
                 }
             }
         }
@@ -387,15 +466,29 @@ public final class LiskovPrinterClient {
                 .thenComparingInt(c -> c.pos().getY())
                 .thenComparingDouble(Candidate::distSq));
 
+        Map<Item, Integer> simulatedStock = creative ? Map.of() : new HashMap<>(availableCounts);
         Map<String, Integer> paletteIndex = new LinkedHashMap<>();
         List<String> palette = new ArrayList<>();
         List<PlacementEntry> entries = new ArrayList<>(effCap);
         Set<Long> plannedSolids = new HashSet<>();
+        Set<Long> reservedPositions = new HashSet<>();
 
         for (Candidate c : candidates) {
             if (entries.size() >= effCap || palette.size() >= PrinterWireConstants.MAX_PALETTE_ENTRIES) break;
             BlockPos pos = c.pos();
+            long packed = pos.asLong();
+            if (reservedPositions.contains(packed)) continue;
+            if (c.partnerPos() != null && reservedPositions.contains(c.partnerPos().asLong())) continue;
+
             BlockState current = mc.level.getBlockState(pos);
+            List<Requirement> reqs = List.of();
+            if (!creative) {
+                reqs = ServerPrinterEngine.requirementsForClient(
+                        player, c.targetState(), current, toolConv, simulatedStock);
+                if (reqs == null || !hasCounts(simulatedStock, reqs)) {
+                    continue;
+                }
+            }
             if (current.isAir() || current.canBeReplaced()) {
                 if (!airPlace && !PrinterBlockRules.hasAnySolidNeighbor(mc.level, pos, plannedSolids)) {
                     continue;
@@ -425,9 +518,17 @@ public final class LiskovPrinterClient {
                 paletteIndex.put(encoded, idx);
             }
 
-            long packed = pos.asLong();
+            if (!creative && !reqs.isEmpty()) {
+                deductCounts(simulatedStock, reqs);
+            }
             entries.add(new PlacementEntry(packed, idx, c.signData()));
             inFlightUntilTick.put(packed, nowTick + IN_FLIGHT_TICKS);
+            reservedPositions.add(packed);
+            if (c.partnerPos() != null) {
+                long partnerPacked = c.partnerPos().asLong();
+                inFlightUntilTick.put(partnerPacked, nowTick + IN_FLIGHT_TICKS);
+                reservedPositions.add(partnerPacked);
+            }
             if (c.supportFirst()) {
                 plannedSolids.add(packed);
             }
@@ -443,6 +544,24 @@ public final class LiskovPrinterClient {
         if (signCopy) flags |= PrinterWireConstants.FLAG_COPY_SIGN_TEXT;
 
         ClientPlayNetworking.send(new PrinterBatchC2S(batchSeq.getAndIncrement(), flags, List.copyOf(palette), List.copyOf(entries)));
+    }
+
+    private static boolean hasCounts(Map<Item, Integer> stock, List<Requirement> reqs) {
+        if (reqs.isEmpty()) return true;
+        Map<Item, Integer> needed = new HashMap<>();
+        for (Requirement r : reqs) {
+            needed.merge(r.item(), r.count(), Integer::sum);
+        }
+        for (var e : needed.entrySet()) {
+            if (stock.getOrDefault(e.getKey(), 0) < e.getValue()) return false;
+        }
+        return true;
+    }
+
+    private static void deductCounts(Map<Item, Integer> stock, List<Requirement> reqs) {
+        for (Requirement r : reqs) {
+            stock.computeIfPresent(r.item(), (k, v) -> Math.max(0, v - r.count()));
+        }
     }
 
     private SignPayload extractSignPayload(Level schematicWorld, BlockPos pos) {
