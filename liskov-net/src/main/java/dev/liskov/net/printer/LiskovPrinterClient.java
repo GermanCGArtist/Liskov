@@ -65,6 +65,7 @@ public final class LiskovPrinterClient {
     private volatile double reach = 6.0;
     private volatile boolean usePrinterModRange = false;
     private volatile boolean fixWrongStates = true;
+    private volatile boolean redstoneSafe = true;
     private volatile boolean copySignText = true;
     private volatile boolean showHudPill = true;
 
@@ -138,8 +139,10 @@ public final class LiskovPrinterClient {
             boolean usePrinterModRange,
             boolean fixWrongStates,
             boolean copySignText,
-            boolean showHudPill
+            boolean showHudPill,
+            boolean redstoneSafe
     ) {
+        this.redstoneSafe = redstoneSafe;
         this.enabled = enabled;
         this.blocksPerTick = Math.max(1, Math.min(256, blocksPerTick));
         this.reach = Math.max(1.0, Math.min(32.0, reach));
@@ -209,6 +212,15 @@ public final class LiskovPrinterClient {
     public void setFixWrongStates(boolean v) {
         if (this.fixWrongStates != v) {
             this.fixWrongStates = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean redstoneSafe() { return redstoneSafe; }
+
+    public void setRedstoneSafe(boolean v) {
+        if (this.redstoneSafe != v) {
+            this.redstoneSafe = v;
             notifyChanged();
         }
     }
@@ -330,6 +342,7 @@ public final class LiskovPrinterClient {
         boolean replaceFluids = LitematicaPrinterBridge.getPrinterModReplaceFluids();
         boolean toolConv = caps.allowToolConversions() && LitematicaPrinterBridge.getPrinterModStripLogs();
         boolean stateFix = caps.allowStateFix() && fixWrongStates;
+        boolean rsSafe = redstoneSafe;
         boolean signCopy = caps.allowSignTextCopy() && copySignText && LitematicaPrinterBridge.getPrinterModInteractBlocks();
 
         Map<Item, Integer> availableCounts = creative
@@ -370,6 +383,11 @@ public final class LiskovPrinterClient {
 
                     BlockState sanitized = PrinterBlockRules.sanitizeTargetState(rawTarget, current, creative, mc.level, pos);
                     if (sanitized == null || current.equals(sanitized)) continue;
+                    if (rsSafe) {
+                        // the circuit decides extended/powered/lit...: never "fix" those, place parts unpowered
+                        if (PrinterBlockRules.sameIgnoringLiveRedstone(current, sanitized)) continue;
+                        sanitized = PrinterBlockRules.resetLiveRedstone(sanitized);
+                    }
 
                     Block targetBlock = sanitized.getBlock();
                     BlockPos partnerPos = null;
@@ -461,8 +479,17 @@ public final class LiskovPrinterClient {
 
         if (candidates.isEmpty()) return;
 
+        if (rsSafe) {
+            // careful order: plain blocks first, then redstone parts, power sources and observers last; a later
+            // group waits while anything of an earlier group within reach can still be placed
+            int minTier = Integer.MAX_VALUE;
+            for (Candidate c : candidates) minTier = Math.min(minTier, PrinterBlockRules.redstoneTier(c.targetState()));
+            final int tier = minTier;
+            candidates.removeIf(c -> PrinterBlockRules.redstoneTier(c.targetState()) > tier);
+        }
         candidates.sort(Comparator
-                .comparing((Candidate c) -> !c.supportFirst())
+                .comparingInt((Candidate c) -> rsSafe ? PrinterBlockRules.redstoneTier(c.targetState()) : 0)
+                .thenComparing((Candidate c) -> !c.supportFirst())
                 .thenComparingInt(c -> c.pos().getY())
                 .thenComparingDouble(Candidate::distSq));
 
@@ -542,6 +569,7 @@ public final class LiskovPrinterClient {
         if (toolConv) flags |= PrinterWireConstants.FLAG_TOOL_CONVERSIONS;
         if (stateFix) flags |= PrinterWireConstants.FLAG_STATE_FIX;
         if (signCopy) flags |= PrinterWireConstants.FLAG_COPY_SIGN_TEXT;
+        if (rsSafe) flags |= PrinterWireConstants.FLAG_REDSTONE_SAFE;
 
         ClientPlayNetworking.send(new PrinterBatchC2S(batchSeq.getAndIncrement(), flags, List.copyOf(palette), List.copyOf(entries)));
     }

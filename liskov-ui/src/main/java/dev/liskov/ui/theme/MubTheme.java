@@ -61,6 +61,7 @@ public final class MubTheme {
         public double reach = 6.0;
         public boolean usePrinterModRange = false;
         public boolean fixWrongStates = true;
+        public boolean redstoneSafe = true;
         public boolean copySignText = true;
         public boolean showHudPill = true;
     }

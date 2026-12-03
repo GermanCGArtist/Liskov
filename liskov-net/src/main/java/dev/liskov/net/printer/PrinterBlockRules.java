@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.SeaPickleBlock;
 import net.minecraft.world.level.block.SegmentableBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -74,6 +75,84 @@ public final class PrinterBlockRules {
             BlockStateProperties.POWERED,
             BlockStateProperties.TRIGGERED
     );
+
+    /**
+     * States a running circuit sets by itself (a piston extends, a repeater powers, a lamp lights). In redstone-safe
+     * mode they are never "fixed" to the schematic's snapshot and are left to the game when a block is placed.
+     */
+    private static final Set<Property<?>> LIVE_REDSTONE_PROPS = Set.of(
+            BlockStateProperties.POWERED,
+            BlockStateProperties.EXTENDED,
+            BlockStateProperties.TRIGGERED,
+            BlockStateProperties.ENABLED,
+            BlockStateProperties.LOCKED,
+            BlockStateProperties.POWER,
+            BlockStateProperties.LIT,
+            BlockStateProperties.OPEN,
+            BlockStateProperties.CRAFTING,
+            BlockStateProperties.SCULK_SENSOR_PHASE,
+            BlockStateProperties.ATTACHED,
+            BlockStateProperties.DISARMED,
+            BlockStateProperties.NOTEBLOCK_INSTRUMENT,
+            RedstoneWireBlock.NORTH,
+            RedstoneWireBlock.EAST,
+            RedstoneWireBlock.SOUTH,
+            RedstoneWireBlock.WEST
+    );
+
+    /** Live properties that are reset to the block's default before placing; the game then works out the real value.
+     *  OPEN and LIT are kept as in the schematic (open trapdoors and lit candles are often just decoration). */
+    private static final Set<Property<?>> RESET_ON_PLACE_PROPS = Set.of(
+            BlockStateProperties.POWERED,
+            BlockStateProperties.EXTENDED,
+            BlockStateProperties.TRIGGERED,
+            BlockStateProperties.ENABLED,
+            BlockStateProperties.LOCKED,
+            BlockStateProperties.POWER,
+            BlockStateProperties.CRAFTING,
+            BlockStateProperties.SCULK_SENSOR_PHASE
+    );
+
+    /** Whether {@code state} takes part in redstone: it has a live redstone property or gives a signal. */
+    public static boolean isRedstoneComponent(BlockState state) {
+        if (state == null || state.isAir()) return false;
+        if (state.isSignalSource()) return true;
+        for (Property<?> p : state.getProperties()) {
+            if (LIVE_REDSTONE_PROPS.contains(p) && p != BlockStateProperties.OPEN && p != BlockStateProperties.LIT) return true;
+        }
+        return state.getBlock() instanceof RedstoneWireBlock;
+    }
+
+    /** Placement order in redstone-safe mode: 0 = plain blocks, 1 = redstone parts, 2 = power sources (also observers). */
+    public static int redstoneTier(BlockState state) {
+        if (!isRedstoneComponent(state)) return 0;
+        return state.isSignalSource() ? 2 : 1;
+    }
+
+    /** {@code current} already is {@code target} apart from properties the circuit controls. */
+    public static boolean sameIgnoringLiveRedstone(BlockState current, BlockState target) {
+        if (current == null || target == null || current.getBlock() != target.getBlock()) return false;
+        for (Property<?> p : target.getProperties()) {
+            if (LIVE_REDSTONE_PROPS.contains(p)) continue;
+            if (!current.hasProperty(p) || !current.getValue(p).equals(target.getValue(p))) return false;
+        }
+        return true;
+    }
+
+    /** {@code state} with the circuit-driven properties at the block's defaults (unpowered, retracted, unlocked). */
+    public static BlockState resetLiveRedstone(BlockState state) {
+        if (state == null) return null;
+        BlockState def = state.getBlock().defaultBlockState();
+        BlockState s = state;
+        for (Property<?> p : state.getProperties()) {
+            if (RESET_ON_PLACE_PROPS.contains(p) && def.hasProperty(p)) s = copyProp(s, def, p);
+        }
+        return s;
+    }
+
+    private static <T extends Comparable<T>> BlockState copyProp(BlockState into, BlockState from, Property<T> p) {
+        return into.setValue(p, from.getValue(p));
+    }
 
     public static final Set<Block> TILLABLE_SOURCE_BLOCKS = Set.of(
             Blocks.DIRT,

@@ -21,4 +21,6 @@ public final class PrinterWireConstants {
     public static final int FLAG_TOOL_CONVERSIONS = 1 << 2;
     public static final int FLAG_STATE_FIX = 1 << 3;
     public static final int FLAG_COPY_SIGN_TEXT = 1 << 4;
+    /** Redstone-safe: ignore states the circuit sets itself, place redstone parts with block updates. */
+    public static final int FLAG_REDSTONE_SAFE = 1 << 5;
 }

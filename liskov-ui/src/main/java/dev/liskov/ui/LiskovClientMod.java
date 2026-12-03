@@ -130,7 +130,8 @@ public final class LiskovClientMod implements ClientModInitializer {
                     pc.usePrinterModRange,
                     pc.fixWrongStates,
                     pc.copySignText,
-                    pc.showHudPill
+                    pc.showHudPill,
+                    pc.redstoneSafe
             );
         }
         printer.setOnConfigChanged(() -> {
@@ -144,6 +145,7 @@ public final class LiskovClientMod implements ClientModInitializer {
             dst.reach = printer.reach();
             dst.usePrinterModRange = printer.usePrinterModRange();
             dst.fixWrongStates = printer.fixWrongStates();
+            dst.redstoneSafe = printer.redstoneSafe();
             dst.copySignText = printer.copySignText();
             dst.showHudPill = printer.showHudPill();
             MubTheme.saveToDisk();

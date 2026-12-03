@@ -29,6 +29,7 @@ public final class LiskovPrinterPanel implements UiLayer {
     private final ImFloat reachBuf = new ImFloat(6.0f);
     private final ImBoolean usePrinterRangeBuf = new ImBoolean(false);
     private final ImBoolean fixStatesBuf = new ImBoolean(true);
+    private final ImBoolean redstoneSafeBuf = new ImBoolean(true);
     private final ImBoolean copySignBuf = new ImBoolean(true);
     private final ImBoolean showPillBuf = new ImBoolean(true);
 
@@ -191,6 +192,13 @@ public final class LiskovPrinterPanel implements UiLayer {
             if (ImGui.checkbox("Fix Wrong Block Orientations / States In-Place (Free)##lp_fix", fixStatesBuf)) {
                 c.setFixWrongStates(fixStatesBuf.get());
             }
+            redstoneSafeBuf.set(c.redstoneSafe());
+            if (ImGui.checkbox("Redstone-Safe Mode##lp_rs", redstoneSafeBuf)) {
+                c.setRedstoneSafe(redstoneSafeBuf.get());
+            }
+            MubWidgets.tooltip("Redstone-Safe Mode",
+                    "Leaves extended, powered, lit and power states to the circuit (no double pistons), places redstone "
+                    + "parts with block updates, and only after the plain blocks in reach; power sources and observers last.");
             copySignBuf.set(c.copySignText());
             if (ImGui.checkbox("Auto-Copy Schematic Sign Text (No Sign GUI)##lp_sign", copySignBuf)) {
                 c.setCopySignText(copySignBuf.get());

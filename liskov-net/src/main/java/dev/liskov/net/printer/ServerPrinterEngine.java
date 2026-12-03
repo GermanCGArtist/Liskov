@@ -83,6 +83,7 @@ public final class ServerPrinterEngine {
         boolean effectiveStateFix = config.allowStateFix && (flags & PrinterWireConstants.FLAG_STATE_FIX) != 0;
         boolean effectiveSignCopy = config.allowSignTextCopy && (flags & PrinterWireConstants.FLAG_COPY_SIGN_TEXT) != 0;
         boolean allowShulkers = config.allowShulkerPull;
+        boolean redstoneSafe = (flags & PrinterWireConstants.FLAG_REDSTONE_SAFE) != 0;
 
         List<String> paletteRaw = batch.statePalette();
         List<BlockState> decodedPalette = new ArrayList<>(paletteRaw.size());
@@ -141,6 +142,14 @@ public final class ServerPrinterEngine {
                 rejected.add(entry.packedPos());
                 continue;
             }
+            if (redstoneSafe) {
+                // what the circuit sets (extended, powered, lit, power...) is the circuit's business
+                if (PrinterBlockRules.sameIgnoringLiveRedstone(current, sanitized)) {
+                    skipped++;
+                    continue;
+                }
+                sanitized = PrinterBlockRules.resetLiveRedstone(sanitized);
+            }
             if (current.equals(sanitized)) {
                 if (effectiveSignCopy && entry.signData() != null) {
                     applySignText(level, pos, sanitized, entry.signData(), creative);
@@ -158,6 +167,9 @@ public final class ServerPrinterEngine {
                 if (sameOut.mutatedInventory) inventoryMutated = true;
                 if (sameOut.missingItemId != null) lastMissingItemId = sameOut.missingItemId;
                 if (sameOut.applied) {
+                    if (redstoneSafe && PrinterBlockRules.isRedstoneComponent(sanitized)) {
+                        settleRedstone(level, pos);
+                    }
                     if (sameOut.wasStateFix) stateFixed++;
                     else placed++;
                     if (effectiveSignCopy && entry.signData() != null) {
@@ -322,6 +334,9 @@ public final class ServerPrinterEngine {
                 continue;
             }
 
+            if (redstoneSafe && PrinterBlockRules.isRedstoneComponent(sanitized)) {
+                settleRedstone(level, pos);
+            }
             if (effectiveSignCopy && entry.signData() != null) {
                 applySignText(level, pos, sanitized, entry.signData(), creative);
             }
@@ -345,6 +360,22 @@ public final class ServerPrinterEngine {
             );
         }
         return new PrinterAckS2C(batch.batchSeq(), placed, stateFixed, skipped, List.copyOf(rejected), lastMissingItemId);
+    }
+
+    /**
+     * A redstone part was set without block updates: let it and its neighbours react as if a player had placed it
+     * (wire connects, a repeater or piston looks at its input, the neighbours see the new signal).
+     */
+    private static void settleRedstone(ServerLevel level, BlockPos pos) {
+        BlockState placed = level.getBlockState(pos);
+        BlockState shaped = Block.updateFromNeighbourShapes(placed, level, pos);
+        if (shaped != placed) {
+            level.setBlock(pos, shaped, Block.UPDATE_ALL);
+            placed = level.getBlockState(pos);
+        }
+        placed.updateNeighbourShapes(level, pos, Block.UPDATE_ALL);
+        level.updateNeighborsAt(pos, placed.getBlock(), null);
+        placed.handleNeighborChanged(level, pos, placed.getBlock(), null, false);
     }
 
     private record Outcome(boolean applied, boolean wasStateFix, boolean rejected, boolean mutatedInventory, String missingItemId) {

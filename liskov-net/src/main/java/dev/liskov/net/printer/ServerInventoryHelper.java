@@ -225,14 +225,15 @@ public final class ServerInventoryHelper {
         Integer need = needed.get(stack.getItem());
         if (need == null) return;
 
+        Item item = stack.getItem(); // read before shrinking: an emptied stack reports AIR
         int take = Math.min(need, stack.getCount());
         stack.shrink(take);
         if (stack.isEmpty()) {
             inv.setItem(slot, ItemStack.EMPTY);
         }
         int left = need - take;
-        if (left <= 0) needed.remove(stack.getItem());
-        else needed.put(stack.getItem(), left);
+        if (left <= 0) needed.remove(item);
+        else needed.put(item, left);
     }
 
     private static void consumeFromShulker(ItemStack shulker, Map<Item, Integer> needed) {
@@ -251,6 +252,7 @@ public final class ServerInventoryHelper {
             Integer need = needed.get(st.getItem());
             if (need == null) continue;
 
+            Item item = st.getItem(); // read before shrinking: an emptied stack reports AIR
             int take = Math.min(need, st.getCount());
             st.shrink(take);
             if (st.isEmpty()) {
@@ -258,8 +260,8 @@ public final class ServerInventoryHelper {
             }
             changed = true;
             int left = need - take;
-            if (left <= 0) needed.remove(st.getItem());
-            else needed.put(st.getItem(), left);
+            if (left <= 0) needed.remove(item);
+            else needed.put(item, left);
         }
 
         if (changed) {
