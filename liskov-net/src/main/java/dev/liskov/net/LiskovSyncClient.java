@@ -344,6 +344,14 @@ public final class LiskovSyncClient {
                         if (fs.entries == null) continue;
                         for (SyncWire.RepoEntry entry : fs.entries) {
                             if (mount.isPinnedOffline(entry.relativePath) || openRepos.contains(entry.repoId)) {
+                                if (dirtyRepos.contains(entry.repoId)) continue;
+                                dev.liskov.core.vcs.VcsHead localHead = vcs.loadHead(hello.serverId, entry.repoId);
+                                Path target = LiskovPaths.resolveInside(mount.rootDir(), entry.relativePath);
+                                if (entry.headCommitId != null
+                                        && entry.headCommitId.equals(localHead.headCommitId)
+                                        && Files.exists(target)) {
+                                    continue;
+                                }
                                 if (!vcs.missingBlobs(entry.tree.values()).isEmpty()) {
                                     requestDownload(entry);
                                 } else {
