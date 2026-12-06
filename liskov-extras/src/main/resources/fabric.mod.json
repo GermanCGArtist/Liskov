@@ -6,6 +6,7 @@
   "description": "Optional non-vanilla gameplay & cross-mod extensions for Liskov (Server-Side Litematica Printer and future gameplay integrations).",
   "authors": ["GermanCGArtist"],
   "license": "MIT",
+  "icon": "assets/liskov_extras/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.liskov.extras.LiskovExtrasMod"],

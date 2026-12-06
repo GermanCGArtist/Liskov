@@ -6,6 +6,7 @@
   "description": "Unified Minecraft Drives Filesystem, Hidden .liskov-vcs/ Version Control, Server Sync & ACLs, 3D Schematic Previews, and Shared ModsUndBots ImGui Host.",
   "authors": ["GermanCGArtist"],
   "license": "MIT",
+  "icon": "assets/liskov/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.liskov.net.LiskovNetMod"],
