@@ -1,4 +1,4 @@
-package dev.liskov.core.printer;
+package dev.liskov.extras.printer.core;
 
 /**
  * Shared wire constants and hard limits for Liskov's server-side printer binary channels.

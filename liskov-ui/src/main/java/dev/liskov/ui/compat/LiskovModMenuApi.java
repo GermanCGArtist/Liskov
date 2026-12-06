@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Optional Mod Menu entrypoint exposing Liskov's Unified Shortcuts & Printer settings screen
+ * Optional Mod Menu entrypoint exposing Liskov's Unified Shortcuts settings screen
  * for Liskov itself and any Liskov-based mod without its own Mod Menu config screen.
  */
 public final class LiskovModMenuApi implements ModMenuApi {

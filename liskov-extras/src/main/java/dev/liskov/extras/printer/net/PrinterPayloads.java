@@ -1,6 +1,6 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
-import dev.liskov.core.printer.PrinterWireConstants;
+import dev.liskov.extras.printer.core.PrinterWireConstants;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;

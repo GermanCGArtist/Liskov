@@ -1,4 +1,4 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;

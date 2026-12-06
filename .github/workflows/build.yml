@@ -34,3 +34,10 @@ jobs:
           path: |
             liskov-ui/build/libs/liskov-*.jar
             !liskov-ui/build/libs/*-sources.jar
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: liskov-extras-jar
+          path: |
+            liskov-extras/build/libs/liskov-extras-*.jar
+            !liskov-extras/build/libs/*-sources.jar

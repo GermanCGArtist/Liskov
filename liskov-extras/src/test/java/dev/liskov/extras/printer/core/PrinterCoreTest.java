@@ -1,4 +1,4 @@
-package dev.liskov.core.printer;
+package dev.liskov.extras.printer.core;
 
 import dev.liskov.core.ShortcutStore;
 import org.junit.jupiter.api.Test;

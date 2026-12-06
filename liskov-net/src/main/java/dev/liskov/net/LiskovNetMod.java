@@ -13,8 +13,6 @@ import dev.liskov.core.acl.LockGuard;
 import dev.liskov.core.sync.LiskovServerStore;
 import dev.liskov.core.sync.SyncWire;
 import dev.liskov.core.vcs.VcsCommit;
-import dev.liskov.net.printer.LiskovPrinterServer;
-import dev.liskov.net.printer.PrinterPayloads;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -40,6 +38,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Common Fabric entrypoint for Liskov: registers {@code liskov:sync}, manages server-side
@@ -49,6 +49,18 @@ public final class LiskovNetMod implements ModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("liskov-net");
     private static final Gson GSON = new Gson();
     private static volatile LiskovNetMod instance;
+    private static final List<Consumer<LiteralArgumentBuilder<CommandSourceStack>>> EXTRA_SUBCOMMANDS =
+            new CopyOnWriteArrayList<>();
+
+    /**
+     * Registers an additional subcommand branch under the root {@code /liskov} command.
+     * Add-on mods (such as {@code liskov-extras}) can call this during {@code onInitialize()}.
+     */
+    public static void registerSubcommand(Consumer<LiteralArgumentBuilder<CommandSourceStack>> registrar) {
+        if (registrar != null) {
+            EXTRA_SUBCOMMANDS.add(registrar);
+        }
+    }
 
     private volatile LiskovServerStore serverStore;
     private final Map<String, ChunkBuffer> pendingUploads = new ConcurrentHashMap<>();
@@ -92,8 +104,6 @@ public final class LiskovNetMod implements ModInitializer {
         instance = this;
         PayloadTypeRegistry.serverboundPlay().register(LiskovPayload.TYPE, LiskovPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(LiskovPayload.TYPE, LiskovPayload.CODEC);
-        PrinterPayloads.registerAll();
-        LiskovPrinterServer.get().init();
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             try {
@@ -557,7 +567,9 @@ public final class LiskovNetMod implements ModInitializer {
                                         return 0;
                                     }
                                 }))));
-        LiskovPrinterServer.get().registerCommands(root);
+        for (Consumer<LiteralArgumentBuilder<CommandSourceStack>> sub : EXTRA_SUBCOMMANDS) {
+            sub.accept(root);
+        }
         d.register(root);
     }
 

@@ -22,7 +22,6 @@ import dev.liskov.ui.host.InputMap;
 import dev.liskov.ui.host.LiskovUiHost;
 import dev.liskov.ui.host.UiLayer;
 import dev.liskov.ui.menu.MenuOverviewRegistry;
-import dev.liskov.ui.printer.LiskovPrinterPanel;
 import dev.liskov.ui.shortcut.LiskovShortcutsWindow;
 import dev.liskov.ui.shortcut.ShortcutRegistry;
 import dev.liskov.ui.theme.MubTheme;
@@ -52,6 +51,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -65,6 +66,46 @@ public final class LiskovExplorer implements UiLayer {
     private static final DateTimeFormatter LIST_DATE_FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
     private static final LiskovExplorer INSTANCE = new LiskovExplorer();
+
+    /**
+     * Optional quick-action button registered by Liskov add-on mods (e.g. {@code liskov-extras})
+     * and surfaced in the Explorer toolbar, Title/Pause overview card, and Shortcuts header.
+     */
+    public record ToolbarAction(
+            String id,
+            String label,
+            String tooltipTitle,
+            String tooltipDescription,
+            Supplier<SemanticColor> colorSupplier,
+            Runnable onClick
+    ) {}
+
+    /**
+     * Global key handler invoked by {@link #handleGlobalKey} even when no ImGui layer is open.
+     */
+    @FunctionalInterface
+    public interface GlobalKeyHandler {
+        boolean onGlobalKey(int key, int scancode, int action, int mods);
+    }
+
+    private static final List<ToolbarAction> TOOLBAR_ACTIONS = new CopyOnWriteArrayList<>();
+    private static final List<GlobalKeyHandler> GLOBAL_KEY_HANDLERS = new CopyOnWriteArrayList<>();
+
+    public static void registerToolbarAction(ToolbarAction action) {
+        if (action == null) return;
+        TOOLBAR_ACTIONS.removeIf(a -> a.id().equals(action.id()));
+        TOOLBAR_ACTIONS.add(action);
+    }
+
+    public static List<ToolbarAction> toolbarActions() {
+        return List.copyOf(TOOLBAR_ACTIONS);
+    }
+
+    public static void registerGlobalKeyHandler(GlobalKeyHandler handler) {
+        if (handler != null) {
+            GLOBAL_KEY_HANDLERS.add(handler);
+        }
+    }
 
     private final List<ExplorerWindowState> windows = new ArrayList<>();
     private final InspectorPane inspector = new InspectorPane();
@@ -137,15 +178,20 @@ public final class LiskovExplorer implements UiLayer {
                     MubWidgets.ToastHost.push("Copied Liskov root path", SemanticColor.PLAYER);
                 }
                 MubWidgets.tooltip("Copy Root Folder Path", "Copy <gameDir>/liskov path to clipboard.");
-                if (MubWidgets.termButton("PRINTER", SemanticColor.PLAYER)) {
-                    LiskovPrinterPanel.get().setOpen(true);
-                }
-                MubWidgets.tooltip("Server-Side Litematica Printer", "Configure & toggle Liskov's fast server-side schematic printer.");
-                ImGui.sameLine();
                 if (MubWidgets.termButton("SHORTCUTS", SemanticColor.META)) {
                     LiskovShortcutsWindow.get().open("");
                 }
                 MubWidgets.tooltip("Unified Shortcuts & Keybinds", "Inspect and rebind shortcuts for Liskov and all Liskov-based mods.");
+                for (ToolbarAction act : TOOLBAR_ACTIONS) {
+                    ImGui.sameLine();
+                    SemanticColor role = act.colorSupplier() != null ? act.colorSupplier().get() : SemanticColor.PLAYER;
+                    if (MubWidgets.termButton(act.label() + "##ov_" + act.id(), role != null ? role : SemanticColor.PLAYER)) {
+                        act.onClick().run();
+                    }
+                    if (act.tooltipTitle() != null) {
+                        MubWidgets.tooltip(act.tooltipTitle(), act.tooltipDescription() != null ? act.tooltipDescription() : "");
+                    }
+                }
             }
         });
     }
@@ -224,9 +270,10 @@ public final class LiskovExplorer implements UiLayer {
             LiskovShortcutsWindow.get().toggle();
             return true;
         }
-        if (reg.matches("liskov.printer_panel_combo", key, mods) && !LiskovUiHost.imguiWantsTextInput()) {
-            LiskovPrinterPanel.get().toggle();
-            return true;
+        for (GlobalKeyHandler handler : GLOBAL_KEY_HANDLERS) {
+            if (handler.onGlobalKey(key, scancode, action, mods)) {
+                return true;
+            }
         }
         if (LiskovClientMod.matchesExplorerKey(scancode) && !LiskovUiHost.imguiWantsTextInput()) {
             Minecraft mc = Minecraft.getInstance();
@@ -461,12 +508,17 @@ public final class LiskovExplorer implements UiLayer {
             LiskovShortcutsWindow.get().open("");
         }
         MubWidgets.tooltip("Configure All Shortcuts", "Open Liskov's unified shortcut editor for all installed Liskov-based mods.");
-        ImGui.sameLine();
-        if (MubWidgets.termButton("PRINTER##pr_" + win.windowId,
-                dev.liskov.net.printer.LiskovPrinterClient.get().isEnabled() ? SemanticColor.MR : SemanticColor.INK_MUTED)) {
-            LiskovPrinterPanel.get().setOpen(true);
+        for (ToolbarAction act : TOOLBAR_ACTIONS) {
+            ImGui.sameLine();
+            SemanticColor role = act.colorSupplier() != null ? act.colorSupplier().get() : SemanticColor.INK_MUTED;
+            if (MubWidgets.termButton(act.label() + "##tb_" + act.id() + "_" + win.windowId,
+                    role != null ? role : SemanticColor.INK_MUTED)) {
+                act.onClick().run();
+            }
+            if (act.tooltipTitle() != null) {
+                MubWidgets.tooltip(act.tooltipTitle(), act.tooltipDescription() != null ? act.tooltipDescription() : "");
+            }
         }
-        MubWidgets.tooltip("Server-Side Litematica Printer", "Open Liskov Server-Side Printer controls.");
 
         // Row 2: Path Bar
         Path displayPath = win.selectedPath != null ? win.selectedPath : (win.activeDir != null ? win.activeDir : activeRoot);

@@ -55,17 +55,6 @@ public final class MubTheme {
         }
     }
 
-    public static final class PrinterUiConfig {
-        public boolean enabled = false;
-        public int blocksPerTick = 16;
-        public double reach = 6.0;
-        public boolean usePrinterModRange = false;
-        public boolean fixWrongStates = true;
-        public boolean redstoneSafe = true;
-        public boolean copySignText = true;
-        public boolean showHudPill = true;
-    }
-
     public static final class UiConfig {
         public String themePreset = Preset.SYNTH_TERMINAL.id;
         public float uiScale = 1.0f;
@@ -73,7 +62,6 @@ public final class MubTheme {
         public boolean pauseOverviewOpen = true;
         public boolean showMenuOverview = true;
         public String defaultViewMode = "columns";
-        public PrinterUiConfig printer = new PrinterUiConfig();
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -113,7 +101,6 @@ public final class MubTheme {
                 try {
                     UiConfig loaded = GSON.fromJson(Files.readString(f, StandardCharsets.UTF_8), UiConfig.class);
                     if (loaded != null) {
-                        if (loaded.printer == null) loaded.printer = new PrinterUiConfig();
                         config = loaded;
                     }
                 } catch (Exception ignored) {

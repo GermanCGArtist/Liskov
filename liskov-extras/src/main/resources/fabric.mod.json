@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "liskov_extras",
+  "version": "${version}",
+  "name": "Liskov Extras",
+  "description": "Optional non-vanilla gameplay & cross-mod extensions for Liskov (Server-Side Litematica Printer and future gameplay integrations).",
+  "authors": ["GermanCGArtist"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.liskov.extras.LiskovExtrasMod"],
+    "client": ["dev.liskov.extras.LiskovExtrasClientMod"]
+  },
+  "mixins": ["liskov_extras.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_dep}",
+    "liskov": ">=${liskov_version}",
+    "java": ">=25"
+  }
+}

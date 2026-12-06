@@ -1,12 +1,12 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
-import dev.liskov.core.printer.PrinterConfig;
-import dev.liskov.core.printer.PrinterWireConstants;
-import dev.liskov.net.printer.PrinterPayloads.PlacementEntry;
-import dev.liskov.net.printer.PrinterPayloads.PrinterAckS2C;
-import dev.liskov.net.printer.PrinterPayloads.PrinterBatchC2S;
-import dev.liskov.net.printer.PrinterPayloads.SignPayload;
-import dev.liskov.net.printer.ServerInventoryHelper.Requirement;
+import dev.liskov.extras.printer.core.PrinterConfig;
+import dev.liskov.extras.printer.core.PrinterWireConstants;
+import dev.liskov.extras.printer.net.PrinterPayloads.PlacementEntry;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterAckS2C;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterBatchC2S;
+import dev.liskov.extras.printer.net.PrinterPayloads.SignPayload;
+import dev.liskov.extras.printer.net.ServerInventoryHelper.Requirement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;

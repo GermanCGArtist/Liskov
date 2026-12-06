@@ -6,7 +6,6 @@ import dev.liskov.ui.explorer.LiskovExplorer;
 import dev.liskov.ui.host.InputMap;
 import dev.liskov.ui.host.LiskovUiHost;
 import dev.liskov.ui.host.UiLayer;
-import dev.liskov.ui.printer.LiskovPrinterPanel;
 import dev.liskov.ui.theme.MubTheme;
 import dev.liskov.ui.theme.MubWidgets;
 import imgui.ImGui;
@@ -192,9 +191,15 @@ public final class LiskovShortcutsWindow implements UiLayer {
         ImGui.sameLine();
         MubTheme.textColored(MubTheme.DIM, "Liskov + all installed Liskov-based mods");
 
-        ImGui.sameLine();
-        if (MubWidgets.termButton("SERVER PRINTER...", SemanticColor.PLAYER)) {
-            LiskovPrinterPanel.get().setOpen(true);
+        for (LiskovExplorer.ToolbarAction act : LiskovExplorer.toolbarActions()) {
+            ImGui.sameLine();
+            SemanticColor role = act.colorSupplier() != null ? act.colorSupplier().get() : SemanticColor.PLAYER;
+            if (MubWidgets.termButton(act.label() + "##sc_" + act.id(), role != null ? role : SemanticColor.PLAYER)) {
+                act.onClick().run();
+            }
+            if (act.tooltipTitle() != null) {
+                MubWidgets.tooltip(act.tooltipTitle(), act.tooltipDescription() != null ? act.tooltipDescription() : "");
+            }
         }
         ImGui.sameLine();
         if (MubWidgets.termButton("EXPLORER", SemanticColor.MR)) {

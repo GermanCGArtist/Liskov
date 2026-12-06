@@ -1,12 +1,12 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
-import dev.liskov.core.printer.PrinterWireConstants;
-import dev.liskov.net.printer.PrinterPayloads.PlacementEntry;
-import dev.liskov.net.printer.PrinterPayloads.PrinterAckS2C;
-import dev.liskov.net.printer.PrinterPayloads.PrinterBatchC2S;
-import dev.liskov.net.printer.PrinterPayloads.PrinterCapsS2C;
-import dev.liskov.net.printer.PrinterPayloads.SignPayload;
-import dev.liskov.net.printer.ServerInventoryHelper.Requirement;
+import dev.liskov.extras.printer.core.PrinterWireConstants;
+import dev.liskov.extras.printer.net.PrinterPayloads.PlacementEntry;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterAckS2C;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterBatchC2S;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterCapsS2C;
+import dev.liskov.extras.printer.net.PrinterPayloads.SignPayload;
+import dev.liskov.extras.printer.net.ServerInventoryHelper.Requirement;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;

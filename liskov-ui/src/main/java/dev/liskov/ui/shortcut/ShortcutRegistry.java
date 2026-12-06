@@ -40,7 +40,7 @@ public final class ShortcutRegistry {
     private static final Logger LOG = LoggerFactory.getLogger("liskov-shortcuts");
     private static final ShortcutRegistry INSTANCE = new ShortcutRegistry();
     private static final Set<String> KNOWN_SUITE_MOD_IDS = Set.of(
-            "liskov", "manhattan", "vitruvius", "neurath", "heavymatica", "schematicarray", "litematica_printer"
+            "liskov", "liskov_extras", "manhattan", "vitruvius", "neurath", "heavymatica", "schematicarray", "litematica_printer"
     );
 
     public record ShortcutSpec(

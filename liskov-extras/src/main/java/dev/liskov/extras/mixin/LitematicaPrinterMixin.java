@@ -1,7 +1,7 @@
-package dev.liskov.ui.mixin;
+package dev.liskov.extras.mixin;
 
-import dev.liskov.net.printer.LiskovPrinterClient;
-import dev.liskov.net.printer.LitematicaPrinterBridge;
+import dev.liskov.extras.printer.net.LiskovPrinterClient;
+import dev.liskov.extras.printer.net.LitematicaPrinterBridge;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;

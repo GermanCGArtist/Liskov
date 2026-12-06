@@ -23,10 +23,6 @@ public final class LiskovMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith("LitematicaRedirectMixin")) {
             return FabricLoader.getInstance().isModLoaded("litematica");
         }
-        if (mixinClassName.endsWith("LitematicaPrinterMixin")) {
-            FabricLoader loader = FabricLoader.getInstance();
-            return loader.isModLoaded("litematica") && loader.isModLoaded("litematica_printer");
-        }
         return true;
     }
 

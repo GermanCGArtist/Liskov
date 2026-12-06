@@ -1,6 +1,6 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
-import dev.liskov.core.printer.BlockStateSpec;
+import dev.liskov.extras.printer.core.BlockStateSpec;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;

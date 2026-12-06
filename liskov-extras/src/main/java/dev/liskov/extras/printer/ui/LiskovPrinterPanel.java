@@ -1,9 +1,9 @@
-package dev.liskov.ui.printer;
+package dev.liskov.extras.printer.ui;
 
 import dev.liskov.core.SemanticColor;
-import dev.liskov.net.printer.LiskovPrinterClient;
-import dev.liskov.net.printer.LitematicaPrinterBridge;
-import dev.liskov.net.printer.PrinterPayloads.PrinterCapsS2C;
+import dev.liskov.extras.printer.net.LiskovPrinterClient;
+import dev.liskov.extras.printer.net.LitematicaPrinterBridge;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterCapsS2C;
 import dev.liskov.ui.host.InputMap;
 import dev.liskov.ui.host.LiskovUiHost;
 import dev.liskov.ui.host.UiLayer;

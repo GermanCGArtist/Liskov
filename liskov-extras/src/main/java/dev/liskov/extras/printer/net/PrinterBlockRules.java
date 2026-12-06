@@ -1,4 +1,4 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

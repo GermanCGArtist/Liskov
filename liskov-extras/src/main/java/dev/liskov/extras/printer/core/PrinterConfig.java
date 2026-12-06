@@ -1,4 +1,4 @@
-package dev.liskov.core.printer;
+package dev.liskov.extras.printer.core;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;

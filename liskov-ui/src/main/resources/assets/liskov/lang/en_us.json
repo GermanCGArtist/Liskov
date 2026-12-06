@@ -1,7 +1,5 @@
 {
   "key.category.liskov.main": "Liskov",
   "key.liskov.explorer": "Toggle Liskov Explorer",
-  "key.liskov.printer_toggle": "Toggle Server-Side Litematica Printer",
-  "key.liskov.printer_panel": "Open Server-Side Printer Settings",
   "key.liskov.shortcuts": "Open Liskov Shortcuts & Keybinds"
 }

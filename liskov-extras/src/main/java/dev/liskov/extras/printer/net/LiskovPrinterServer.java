@@ -1,13 +1,13 @@
-package dev.liskov.net.printer;
+package dev.liskov.extras.printer.net;
 
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import dev.liskov.core.printer.PrinterConfig;
-import dev.liskov.net.printer.PrinterPayloads.PrinterAckS2C;
-import dev.liskov.net.printer.PrinterPayloads.PrinterBatchC2S;
-import dev.liskov.net.printer.PrinterPayloads.PrinterCapsS2C;
+import dev.liskov.extras.printer.core.PrinterConfig;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterAckS2C;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterBatchC2S;
+import dev.liskov.extras.printer.net.PrinterPayloads.PrinterCapsS2C;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;

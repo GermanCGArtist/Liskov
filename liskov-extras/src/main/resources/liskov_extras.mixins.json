@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.liskov.extras.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.liskov.extras.mixin.LiskovExtrasMixinPlugin",
+  "client": [
+    "LitematicaPrinterMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
