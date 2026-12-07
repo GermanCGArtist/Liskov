@@ -8,6 +8,7 @@ import dev.liskov.ui.host.InputMap;
 import dev.liskov.ui.host.LiskovUiHost;
 import dev.liskov.ui.host.UiLayer;
 import dev.liskov.ui.shortcut.LiskovShortcutsWindow;
+import dev.liskov.ui.theme.LiskovIcons;
 import dev.liskov.ui.theme.MubTheme;
 import dev.liskov.ui.theme.MubWidgets;
 import imgui.ImGui;
@@ -223,11 +224,11 @@ public final class LiskovPrinterPanel implements UiLayer {
             MubTheme.textColored(MubTheme.DIM,
                     "Trigger printing with Litematica Printer's PRINT_MODE / PRINT hotkeys & Render Layers.");
             ImGui.spacing();
-            if (MubWidgets.termButton("SHORTCUTS & KEYBINDS...", SemanticColor.FOCUS)) {
+            if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.KEYBOARD, "SHORTCUTS & KEYBINDS..."), SemanticColor.FOCUS)) {
                 LiskovShortcutsWindow.get().open("liskov");
             }
             ImGui.sameLine();
-            if (MubWidgets.termButton("CLOSE (ESC)", SemanticColor.INK_MUTED)) {
+            if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.CLOSE, "CLOSE (ESC)"), SemanticColor.INK_MUTED)) {
                 setOpen(false);
             }
         }

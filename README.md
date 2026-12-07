@@ -57,6 +57,7 @@ Output release mod JARs:
 
 ## Documentation
 
+- [Third-Party Notices](THIRD_PARTY_NOTICES.md) — Licenses for bundled Tabler Icons (MIT), fonts (OFL), and dependencies
 - [Documentation Hub](docs/README.md) — Reading order and overview for mod authors and contributors
 - [System Architecture](docs/ARCHITECTURE.md) — 3-module split, Jar-in-Jar packaging, Drives filesystem, `.liskov-vcs/`, `liskov:sync`, ACLs, and `LiskovUiHost`
 - [API Reference](docs/API_REFERENCE.md) — Verified class-by-class reference for `:liskov-core`, `:liskov-net`, and `:liskov-ui`

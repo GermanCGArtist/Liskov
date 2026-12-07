@@ -24,6 +24,7 @@ import dev.liskov.ui.host.UiLayer;
 import dev.liskov.ui.menu.MenuOverviewRegistry;
 import dev.liskov.ui.shortcut.LiskovShortcutsWindow;
 import dev.liskov.ui.shortcut.ShortcutRegistry;
+import dev.liskov.ui.theme.LiskovIcons;
 import dev.liskov.ui.theme.MubTheme;
 import dev.liskov.ui.theme.MubWidgets;
 import imgui.ImDrawList;
@@ -459,18 +460,18 @@ public final class LiskovExplorer implements UiLayer {
                 drive.isLocal() ? SemanticColor.FOCUS : SemanticColor.BOT);
         MubWidgets.tooltip("Active Drive", drive.rootDir().toString());
         ImGui.sameLine();
-        if (MubWidgets.termButton("COPY PATH##cp_" + win.windowId, SemanticColor.INK_MUTED)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.FILE, "COPY PATH") + "##cp_" + win.windowId, SemanticColor.INK_MUTED)) {
             fs.copyPathToClipboard(win.selectedPath != null ? win.selectedPath : (win.activeDir != null ? win.activeDir : activeRoot));
             MubWidgets.ToastHost.push("Copied path", SemanticColor.PLAYER);
         }
         MubWidgets.tooltip("Copy Path", "Copy current folder or selected file path to clipboard.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("OS EXPLORER##ex_" + win.windowId, SemanticColor.INK_MUTED)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.FOLDER_OPEN, "OS EXPLORER") + "##ex_" + win.windowId, SemanticColor.INK_MUTED)) {
             fs.openInExplorer(win.selectedPath != null ? win.selectedPath : (win.activeDir != null ? win.activeDir : activeRoot));
         }
         MubWidgets.tooltip("Open in OS File Explorer", "Open the selected location in Windows Explorer / Finder.");
         ImGui.sameLine();
-        if (watcher != null && MubWidgets.termButton("RELOAD##rl_" + win.windowId, SemanticColor.INK_MUTED)) {
+        if (watcher != null && MubWidgets.termButton(LiskovIcons.label(LiskovIcons.REFRESH, "RELOAD") + "##rl_" + win.windowId, SemanticColor.INK_MUTED)) {
             watcher.reloadNow();
             MubWidgets.ToastHost.push("ReloadWatcher scan complete", SemanticColor.MR);
         }
@@ -483,7 +484,7 @@ public final class LiskovExplorer implements UiLayer {
             MubWidgets.tooltip("Auto-Watch", "Automatically detect file changes on disk every 2 seconds.");
         }
         ImGui.sameLine();
-        if (MubWidgets.termButton("+ NEW WINDOW##nw_" + win.windowId, SemanticColor.FOCUS)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.FOLDER_PLUS, "NEW WINDOW") + "##nw_" + win.windowId, SemanticColor.FOCUS)) {
             spawnSecondWindow();
         }
         MubWidgets.tooltip("Open Second Window (Ctrl+N)", "Open an extra Explorer window for side-by-side drag & drop between drives.");
@@ -499,12 +500,12 @@ public final class LiskovExplorer implements UiLayer {
         }
         MubWidgets.tooltip("Cycle Theme Preset", "Switch between Synth Terminal, Gruvbox Pixel, Tokyo Night, and Drafting Paper.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("KEYS##hk_" + win.windowId, win.showShortcutsPopup ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.KEYBOARD, "KEYS") + "##hk_" + win.windowId, win.showShortcutsPopup ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
             win.showShortcutsPopup = !win.showShortcutsPopup;
         }
         MubWidgets.tooltip("Explorer Cheatsheet", "View Explorer shortcuts & mouse gestures.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("SHORTCUTS##sc_" + win.windowId, SemanticColor.META)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.COMMAND, "SHORTCUTS") + "##sc_" + win.windowId, SemanticColor.META)) {
             LiskovShortcutsWindow.get().open("");
         }
         MubWidgets.tooltip("Configure All Shortcuts", "Open Liskov's unified shortcut editor for all installed Liskov-based mods.");
@@ -559,7 +560,7 @@ public final class LiskovExplorer implements UiLayer {
             win.focusSearchNextFrame = false;
         }
         ImGui.setNextItemWidth(175f);
-        ImGui.inputTextWithHint("##search_" + win.windowId, "Filter (Ctrl+F)...", win.search);
+        ImGui.inputTextWithHint("##search_" + win.windowId, LiskovIcons.label(LiskovIcons.SEARCH, "Filter (Ctrl+F)..."), win.search);
         MubWidgets.tooltip("Filter Files", "Type to filter visible entries by filename (Shortcut: Ctrl+F, Esc clears).");
         for (LiskovFileType ft : fs.fileTypes().all()) {
             if (ft.primaryExtension().isEmpty() || ft == dev.liskov.core.FileTypeRegistry.CONFIG || ft == dev.liskov.core.FileTypeRegistry.LOG) continue;
@@ -573,19 +574,19 @@ public final class LiskovExplorer implements UiLayer {
                     "Toggle filter for " + ft.primaryExtension() + " files.");
         }
         ImGui.sameLine();
-        if (MubWidgets.termButton("COLS##v1_" + win.windowId,
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.COLUMNS, "COLS") + "##v1_" + win.windowId,
                 win.viewMode == ExplorerWindowState.ViewMode.COLUMNS ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
             win.viewMode = ExplorerWindowState.ViewMode.COLUMNS;
         }
         MubWidgets.tooltip("Miller Columns View (Ctrl+1)", "Multi-column folder tree navigation.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("LIST##v2_" + win.windowId,
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.LIST, "LIST") + "##v2_" + win.windowId,
                 win.viewMode == ExplorerWindowState.ViewMode.LIST ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
             win.viewMode = ExplorerWindowState.ViewMode.LIST;
         }
         MubWidgets.tooltip("Details List View (Ctrl+2)", "Rows with type badge, version, size, and modified timestamp.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("GRID##v3_" + win.windowId,
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.GRID, "GRID") + "##v3_" + win.windowId,
                 win.viewMode == ExplorerWindowState.ViewMode.GRID ? SemanticColor.FOCUS : SemanticColor.INK_MUTED)) {
             win.viewMode = ExplorerWindowState.ViewMode.GRID;
         }
@@ -663,7 +664,7 @@ public final class LiskovExplorer implements UiLayer {
             MubWidgets.tooltip(ns.displayName(), "Local workspace namespace (drop items here to copy/move).");
             acceptDropTarget(fs.drives().local(), ns.id());
         }
-        if (ImGui.selectable(".trash##tr_" + win.windowId, win.viewingTrash)) {
+        if (ImGui.selectable(LiskovIcons.label(LiskovIcons.TRASH, ".trash") + "##tr_" + win.windowId, win.viewingTrash)) {
             win.driveId = LiskovDrives.LOCAL_DRIVE_ID;
             win.viewingTrash = true;
             win.selectedPath = null;
@@ -886,7 +887,7 @@ public final class LiskovExplorer implements UiLayer {
         int cols = Math.max(1, (int) ((availW + gap) / (tileW + gap)));
 
         if (!win.columnDirs.isEmpty()) {
-            if (MubWidgets.termButton(".. PARENT FOLDER##grid_up", SemanticColor.INK_MUTED)) {
+            if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.ARROW_UP, "PARENT FOLDER") + "##grid_up", SemanticColor.INK_MUTED)) {
                 navigateUp(win);
             }
             MubWidgets.tooltip("Go Up (Backspace)", "Return to parent directory.");
@@ -1059,7 +1060,7 @@ public final class LiskovExplorer implements UiLayer {
             ImGui.sameLine();
             MubTheme.textColored(MubTheme.GUTTER, "(" + item.originalPath + ")");
             ImGui.sameLine();
-            if (MubWidgets.termButton("RESTORE##tr_" + item.id, SemanticColor.MR)) {
+            if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.HISTORY, "RESTORE") + "##tr_" + item.id, SemanticColor.MR)) {
                 try {
                     trash.restore(item.id);
                     MubWidgets.ToastHost.push("Restored " + item.fileName, SemanticColor.MR);

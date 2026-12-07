@@ -61,43 +61,19 @@ public final class MubWidgets {
 
     public static void folderIcon(int rgb, float size) {
         float px = ImGui.getCursorScreenPosX();
-        float py = ImGui.getCursorScreenPosY() + 1f;
-        float w = size;
-        float h = Math.max(10f, size * 0.78f);
-        drawFolderIconAt(ImGui.getWindowDrawList(), px, py, w, h, MubTheme.u32(rgb, 0.22f), MubTheme.u32(rgb));
-        ImGui.dummy(w, h + 2f);
+        float py = ImGui.getCursorScreenPosY();
+        float h = Math.max(14f, size);
+        LiskovIcons.draw(ImGui.getWindowDrawList(), LiskovIcons.FOLDER, "[D]", px + size * 0.5f, py + h * 0.5f + 1f, size, MubTheme.u32(rgb));
+        ImGui.dummy(size, h + 2f);
     }
 
+    /** Folder glyph (Tabler Icons) fitted into the given box; {@code fillCol} is unused and kept for call-site compatibility. */
     public static void drawFolderIconAt(ImDrawList dl, float x, float y, float w, float h, int fillCol, int strokeCol) {
-        float tabW = Math.max(5f, w * 0.42f);
-        float tabH = Math.max(3f, h * 0.22f);
-        float bodyY = y + tabH;
-        dl.addRectFilled(x, y, x + tabW, bodyY + 1f, strokeCol);
-        dl.addRectFilled(x, bodyY, x + w, y + h, fillCol);
-        dl.addRect(x, bodyY, x + w, y + h, strokeCol, 0f, 0, 1.2f);
+        LiskovIcons.draw(dl, LiskovIcons.FOLDER, "[D]", x + w * 0.5f, y + h * 0.5f, Math.max(w, h) * 1.05f, strokeCol);
     }
 
     public static void drawStarAt(ImDrawList dl, float cx, float cy, float outerR, boolean filled, int col) {
-        float innerR = outerR * 0.45f;
-        float[] px = new float[10];
-        float[] py = new float[10];
-        for (int i = 0; i < 10; i++) {
-            double ang = -Math.PI / 2.0 + i * (Math.PI / 5.0);
-            float r = (i & 1) == 0 ? outerR : innerR;
-            px[i] = cx + (float) (Math.cos(ang) * r);
-            py[i] = cy + (float) (Math.sin(ang) * r);
-        }
-        if (filled) {
-            for (int i = 0; i < 10; i++) {
-                int next = (i + 1) % 10;
-                dl.addTriangleFilled(cx, cy, px[i], py[i], px[next], py[next], col);
-            }
-        } else {
-            for (int i = 0; i < 10; i++) {
-                int next = (i + 1) % 10;
-                dl.addLine(px[i], py[i], px[next], py[next], col, 1.2f);
-            }
-        }
+        LiskovIcons.draw(dl, filled ? LiskovIcons.STAR_FILLED : LiskovIcons.STAR, filled ? "*" : "-", cx, cy, outerR * 2.4f, col);
     }
 
     public static boolean starButton(String id, boolean filled, SemanticColor activeTone) {
@@ -113,8 +89,7 @@ public final class MubWidgets {
     }
 
     public static void drawChevronRightAt(ImDrawList dl, float cx, float cy, float halfSize, int col) {
-        dl.addLine(cx - halfSize * 0.45f, cy - halfSize, cx + halfSize * 0.55f, cy, col, 1.4f);
-        dl.addLine(cx + halfSize * 0.55f, cy, cx - halfSize * 0.45f, cy + halfSize, col, 1.4f);
+        LiskovIcons.draw(dl, LiskovIcons.CHEVRON_RIGHT, ">", cx, cy, halfSize * 3.6f, col);
     }
 
     // ------------------------------------------------------------------ Sharp Primitives

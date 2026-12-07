@@ -20,6 +20,7 @@ import dev.liskov.core.vcs.VcsStore;
 import dev.liskov.net.LiskovReloadBus;
 import dev.liskov.net.LiskovSyncClient;
 import dev.liskov.ui.preview.SchematicPreview3D;
+import dev.liskov.ui.theme.LiskovIcons;
 import dev.liskov.ui.theme.MubTheme;
 import dev.liskov.ui.theme.MubWidgets;
 import imgui.ImGui;
@@ -144,18 +145,18 @@ final class InspectorPane {
         ImGui.separator();
         // 3 Inspector Tabs
         float tabW = Math.max(70f, (ImGui.getContentRegionAvailX() - 12f) / 3f);
-        if (MubWidgets.termButton("INSPECT", activeTab == Tab.INSPECT ? SemanticColor.FOCUS : SemanticColor.INK_MUTED, tabW, 24f)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.SEARCH, "INSPECT"), activeTab == Tab.INSPECT ? SemanticColor.FOCUS : SemanticColor.INK_MUTED, tabW, 24f)) {
             activeTab = Tab.INSPECT;
         }
         MubWidgets.tooltip("Inspect Tab", "3D preview, text editor, materials, and file actions.");
         ImGui.sameLine();
         List<VcsCommit> commits = vcs.loadCommits(drive.driveId(), repoId);
-        if (MubWidgets.termButton("HISTORY (" + commits.size() + ")", activeTab == Tab.HISTORY ? SemanticColor.FOCUS : SemanticColor.INK_MUTED, tabW, 24f)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.HISTORY, "HISTORY (" + commits.size() + ")"), activeTab == Tab.HISTORY ? SemanticColor.FOCUS : SemanticColor.INK_MUTED, tabW, 24f)) {
             activeTab = Tab.HISTORY;
         }
         MubWidgets.tooltip("History Tab", "View .liskov-vcs/ save snapshots, branches, and restore older versions.");
         ImGui.sameLine();
-        if (MubWidgets.termButton("SHARING", activeTab == Tab.SHARING ? SemanticColor.BOT : SemanticColor.INK_MUTED, tabW, 24f)) {
+        if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.SERVER, "SHARING"), activeTab == Tab.SHARING ? SemanticColor.BOT : SemanticColor.INK_MUTED, tabW, 24f)) {
             activeTab = Tab.SHARING;
         }
         MubWidgets.tooltip("Sharing & ACL Tab", "Server drive sync status, file locks, and cross-drive copy.");
@@ -244,7 +245,7 @@ final class InspectorPane {
         }
         MubWidgets.tooltip("Copy All Paths", "Copy every selected full path (one per line) to clipboard.");
 
-        if (!offline && !win.viewingTrash && MubWidgets.termButton("TRASH ALL (Del)", SemanticColor.DANGER)) {
+        if (!offline && !win.viewingTrash && MubWidgets.termButton(LiskovIcons.label(LiskovIcons.TRASH, "TRASH ALL (Del)"), SemanticColor.DANGER)) {
             int ok = 0;
             LiskovFs fs = LiskovFs.get();
             for (Path p : List.copyOf(win.multiSelection)) {
@@ -403,7 +404,7 @@ final class InspectorPane {
             }
         }
 
-        if (!offline && MubWidgets.termButton("+ SNAPSHOT", SemanticColor.MR)) {
+        if (!offline && MubWidgets.termButton(LiskovIcons.label(LiskovIcons.GIT_BRANCH, "SNAPSHOT"), SemanticColor.MR)) {
             try {
                 byte[] bytes = Files.readAllBytes(file);
                 VcsCommit c = snapshotFile(drive, relPath, repoId, ft.id(), "Manual snapshot", false, bytes, vcs);
@@ -430,7 +431,7 @@ final class InspectorPane {
             LiskovFs.get().openInExplorer(file);
         }
         MubWidgets.tooltip("Show in OS Explorer", "Reveal this file in your system file manager.");
-        if (!offline && !win.viewingTrash && MubWidgets.termButton("TRASH (Del)", SemanticColor.DANGER)) {
+        if (!offline && !win.viewingTrash && MubWidgets.termButton(LiskovIcons.label(LiskovIcons.TRASH, "TRASH (Del)"), SemanticColor.DANGER)) {
             try {
                 trash.moveToTrash(file, ft.id());
                 if (!drive.isLocal()) {

@@ -81,7 +81,7 @@ public final class MubTheme {
     private static boolean styleDirty = true;
     private static ImFont ui, small, mono, monoS, uiBold, numM, numL;
     private static float builtScale = -1f;
-    private static byte[] monoBytes, barlowBytes;
+    private static byte[] monoBytes, barlowBytes, iconBytes, iconFilledBytes;
 
     public static Preset preset() { return preset; }
     public static UiConfig config() { return config; }
@@ -302,6 +302,8 @@ public final class MubTheme {
         builtScale = scale;
         if (monoBytes == null) monoBytes = resource("JetBrainsMono.ttf");
         if (barlowBytes == null) barlowBytes = resource("BarlowCondensed-SemiBold.ttf");
+        if (iconBytes == null) iconBytes = resource("TablerIcons.ttf");
+        if (iconFilledBytes == null) iconFilledBytes = resource("TablerIconsFilled.ttf");
         var atlas = io.getFonts();
         short[] ranges = new short[]{
                 0x0020, 0x00FF,
@@ -319,8 +321,11 @@ public final class MubTheme {
         ui = small = mono = monoS = uiBold = numM = numL = null;
         if (monoBytes != null) {
             ui = atlas.addFontFromMemoryTTF(monoBytes, 13.5f * scale, cfg(), ranges);
+            mergeIcons(atlas, 14.5f * scale);
             small = atlas.addFontFromMemoryTTF(monoBytes, 11.5f * scale, cfg(), ranges);
+            mergeIcons(atlas, 12.5f * scale);
             uiBold = atlas.addFontFromMemoryTTF(monoBytes, 14f * scale, cfg(), ranges);
+            mergeIcons(atlas, 15f * scale);
             mono = ui;
             monoS = small;
         }
@@ -328,12 +333,36 @@ public final class MubTheme {
             numM = atlas.addFontFromMemoryTTF(barlowBytes, 26f * scale, cfg(), ranges);
             numL = atlas.addFontFromMemoryTTF(barlowBytes, 40f * scale, cfg(), ranges);
         }
+        ImFont iconLarge = null;
+        if (iconBytes != null) {
+            ImFontConfig c = cfg();
+            iconLarge = atlas.addFontFromMemoryTTF(iconBytes, 34f * scale, c, LiskovIcons.RANGES);
+            if (iconFilledBytes != null) {
+                ImFontConfig m = cfg();
+                m.setMergeMode(true);
+                atlas.addFontFromMemoryTTF(iconFilledBytes, 34f * scale, m, LiskovIcons.RANGES);
+            }
+        }
+        LiskovIcons.setAvailable(monoBytes != null && iconBytes != null, iconLarge);
         if (ui == null) {
             ui = atlas.addFontDefault();
             return false;
         }
         io.setFontDefault(ui);
         return true;
+    }
+
+    /** Merges the Tabler icon fonts (MIT) into the font that was just added, so icons work as text glyphs. */
+    private static void mergeIcons(imgui.ImFontAtlas atlas, float size) {
+        if (iconBytes == null) return;
+        ImFontConfig m = cfg();
+        m.setMergeMode(true);
+        atlas.addFontFromMemoryTTF(iconBytes, size, m, LiskovIcons.RANGES);
+        if (iconFilledBytes != null) {
+            ImFontConfig f = cfg();
+            f.setMergeMode(true);
+            atlas.addFontFromMemoryTTF(iconFilledBytes, size, f, LiskovIcons.RANGES);
+        }
     }
 
     private static ImFontConfig cfg() {
