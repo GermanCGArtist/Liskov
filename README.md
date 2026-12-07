@@ -20,7 +20,7 @@ Liskov is built from a single multi-module Gradle repository that produces **two
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.4.0+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.0+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
+Drop `liskov-0.4.1+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.1+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
 
 ## Mod Suite
 
