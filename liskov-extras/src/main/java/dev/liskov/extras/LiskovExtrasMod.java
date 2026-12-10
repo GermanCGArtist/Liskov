@@ -1,5 +1,6 @@
 package dev.liskov.extras;
 
+import dev.liskov.extras.frames.ItemFrameCommands;
 import dev.liskov.extras.printer.net.LiskovPrinterServer;
 import dev.liskov.extras.printer.net.PrinterPayloads;
 import dev.liskov.net.LiskovNetMod;
@@ -9,7 +10,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Common Fabric entrypoint for Liskov Extras: registers optional non-vanilla gameplay
- * extensions (currently the Server-Side Litematica Printer) and attaches their subcommands
+ * extensions (the Server-Side Litematica Printer and transparent item frames) and attaches their subcommands
  * under {@code /liskov}.
  */
 public final class LiskovExtrasMod implements ModInitializer {
@@ -20,6 +21,7 @@ public final class LiskovExtrasMod implements ModInitializer {
         PrinterPayloads.registerAll();
         LiskovPrinterServer.get().init();
         LiskovNetMod.registerSubcommand(LiskovPrinterServer.get()::registerCommands);
+        LiskovNetMod.registerSubcommand(ItemFrameCommands::registerCommands);
         LOG.info("[Liskov Extras] Initialized server-side gameplay extensions.");
     }
 }

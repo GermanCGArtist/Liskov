@@ -4,6 +4,9 @@
   "package": "dev.liskov.extras.mixin",
   "compatibilityLevel": "JAVA_25",
   "plugin": "dev.liskov.extras.mixin.LiskovExtrasMixinPlugin",
+  "mixins": [
+    "ItemFrameAccessor"
+  ],
   "client": [
     "LitematicaPrinterMixin"
   ],

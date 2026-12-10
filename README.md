@@ -11,7 +11,7 @@ Liskov is built from a single multi-module Gradle repository that produces **two
    - **`:liskov-net`** (`dev.liskov.net`): Common Client+Server Fabric mod layer registering the `liskov:sync` channel, server-side store under `<serverWorldRoot>/liskov/`, reload bus, and `/liskov` commands (with a subcommand extension hook for add-ons).
    - **`:liskov-ui`** (`dev.liskov.ui`): Fabric Client Dear ImGui host (sharing a single ImGui context, ModsUndBots theme presets, widgets, Command Palette, Title/Pause Screen overview registry, 3D rotatable schematic preview, and multi-window Liskov Explorer), bundling `:liskov-core`, `:liskov-net`, and cross-platform ImGui natives.
 2. **`liskov-extras-<version>+mc26.3.jar`** (`id: liskov_extras`, depends on `liskov`) — Optional gameplay-affecting & cross-mod extensions:
-   - **`:liskov-extras`** (`dev.liskov.extras`): Server-Side Litematica Printer (`F9` toggle, exact `BlockState` placement, `/liskov printer` server/OP controls, `litematica_printer` bridge) and future non-vanilla gameplay integrations.
+   - **`:liskov-extras`** (`dev.liskov.extras`): Server-Side Litematica Printer (`F9` toggle, exact `BlockState` placement, `/liskov printer` server/OP controls, `litematica_printer` bridge), transparent item frames (`/liskov frame`), and future non-vanilla gameplay integrations.
 
 ## Requirements & Installation
 
@@ -20,7 +20,7 @@ Liskov is built from a single multi-module Gradle repository that produces **two
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.4.1+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.1+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
+Drop `liskov-0.4.2+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.2+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
 
 ## Mod Suite
 
@@ -38,13 +38,14 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 ## Quick Start & Controls
 
 - **`F8`**: Open / toggle the Liskov File Explorer (works from gameplay, Title/Pause screens, and mod UIs)
+- **`/liskov frame invisible|visible`** *(requires `liskov-extras`)*: Make the item frame or glow item frame you are looking at transparent (only its item shows) or visible again. Any player who may build can use it, within their own reach. **`/liskov frame fix|unfix`** (OP only) locks the frame so it can't be broken and its item can't be rotated or taken. Both set only the vanilla `Invisible`/`Fixed` entity flags, so the frames keep their state after Liskov is removed, and players don't need the mod to see them.
 - **`F9`** *(requires `liskov-extras`)*: Toggle Liskov Server-Side Litematica Printer per client (links with `litematica_printer` hotkeys & Litematica render layers; places exact `BlockState`s server-side at high speed without opening block inventories; falls back cleanly to client-side printer when OFF)
 - **`Ctrl+P`**: Open the unified Liskov Command Palette (`Up`/`Down` to navigate, `Enter` to run, `Esc` to close)
 - **Unified Shortcuts UI & Mod Menu**: Rebind Liskov and installed Liskov-ecosystem mod shortcuts/keybinds from the `SHORTCUTS` window (via Command Palette, Overview Card, Explorer toolbar, or Mod Menu's config button)
 - **Explorer Shortcuts**: `Ctrl+F` search · `Ctrl+N` new window · `Ctrl+Shift+N` new folder · `Ctrl+W` close window · `Ctrl+A`/`C`/`X`/`V` select/copy/cut/paste · `F2` rename · `F5`/`Ctrl+R` reload · `Ctrl+1/2/3` Columns/List/Grid · `Delete` trash · `Esc` close
 - **File Picker**: `Up`/`Down` navigate · `Enter` or double-click to select · `Esc` cancel
 - **Pass-through**: `F11` (fullscreen), `F1` (HUD), `F3` (debug), and vanilla screens (`ChatScreen`, `PauseScreen`, inventories) always interoperate cleanly, and closing overlays automatically re-grabs the mouse when returning to gameplay
-- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert` (plus `printer` subcommands when `liskov-extras` is installed)
+- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert` (plus `printer` and `frame` subcommands when `liskov-extras` is installed)
 
 ## Building from Source
 
