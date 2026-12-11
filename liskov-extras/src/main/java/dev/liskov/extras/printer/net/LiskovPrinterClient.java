@@ -94,6 +94,11 @@ public final class LiskovPrinterClient {
     private volatile long sessionFixed;
     private volatile String lastMissingItem = "";
     private volatile long lastMissingAtMs = 0L;
+    private volatile String lastRejectReason = "";
+    private volatile int lastRejectCount = 0;
+    private volatile long lastRejectAtMs = 0L;
+    private volatile int lastCandidates = -1;
+    private volatile long lastScanAtMs = 0L;
 
     private record RateSample(long timeMs, int count) {}
 
@@ -388,6 +393,14 @@ public final class LiskovPrinterClient {
     public long sessionPlaced() { return sessionPlaced; }
     public long sessionFixed() { return sessionFixed; }
     public String lastMissingItem() { return lastMissingItem; }
+    /** Why the server refused blocks last (spawn protection, reach, ...), or "" if it has not. */
+    public String lastRejectReason() { return lastRejectReason; }
+    public int lastRejectCount() { return lastRejectCount; }
+    public long lastRejectAgeMs() { return lastRejectAtMs == 0L ? Long.MAX_VALUE : (System.currentTimeMillis() - lastRejectAtMs); }
+
+    /** Blocks in reach that differ from the schematic and could be sent at the last scan; -1 before any scan. */
+    public int lastCandidates() { return System.currentTimeMillis() - lastScanAtMs > 1500L ? -1 : lastCandidates; }
+
     public long lastMissingAgeMs() { return lastMissingAtMs == 0L ? Long.MAX_VALUE : (System.currentTimeMillis() - lastMissingAtMs); }
 
     public int blocksPerSecond() {
@@ -590,6 +603,8 @@ public final class LiskovPrinterClient {
             }
         }
 
+        lastCandidates = candidates.size();
+        lastScanAtMs = System.currentTimeMillis();
         if (candidates.isEmpty()) {
             // nothing placeable in reach: say which material stopped it (the server never sees these blocks)
             noteMissing(firstMissing);
@@ -790,6 +805,12 @@ public final class LiskovPrinterClient {
         }
         Minecraft mc = Minecraft.getInstance();
         long nowTick = mc != null && mc.level != null ? mc.level.getGameTime() : 0L;
+        if (ack.lastRejectReason() != null && !ack.lastRejectReason().isEmpty()) {
+            lastRejectReason = ack.lastRejectReason();
+            lastRejectCount = ack.rejectedPositions() == null || ack.rejectedPositions().isEmpty()
+                    ? ack.skippedCount() : ack.rejectedPositions().size();
+            lastRejectAtMs = System.currentTimeMillis();
+        }
         if (ack.rejectedPositions() != null && !ack.rejectedPositions().isEmpty()) {
             for (Long pos : ack.rejectedPositions()) {
                 inFlightUntilTick.remove(pos);

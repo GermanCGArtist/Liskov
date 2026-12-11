@@ -67,10 +67,11 @@ public final class ServerPrinterEngine {
             int remainingBudget
     ) {
         if (player == null || config == null || batch == null || remainingBudget <= 0) {
-            return new PrinterAckS2C(batch == null ? 0 : batch.batchSeq(), 0, 0, 0, List.of(), "");
+            return new PrinterAckS2C(batch == null ? 0 : batch.batchSeq(), 0, 0, 0, List.of(), "", "");
         }
         if (player.isSpectator() || !player.mayBuild()) {
-            return new PrinterAckS2C(batch.batchSeq(), 0, 0, batch.entries().size(), List.of(), "");
+            return new PrinterAckS2C(batch.batchSeq(), 0, 0, batch.entries().size(), List.of(), "",
+                    player.isSpectator() ? "spectator mode" : "you may not build here (adventure mode?)");
         }
 
         ServerLevel level = player.level();
@@ -99,6 +100,7 @@ public final class ServerPrinterEngine {
         BlockPos lastSoundPos = null;
         BlockState lastSoundState = null;
         String lastMissingItemId = "";
+        String lastRejectReason = "";
         List<Long> rejected = new ArrayList<>();
         Set<Long> placedPartnerPositions = new HashSet<>();
 
@@ -114,25 +116,30 @@ public final class ServerPrinterEngine {
             int palIdx = entry.paletteIndex();
             if (palIdx < 0 || palIdx >= decodedPalette.size()) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "bad palette entry";
                 continue;
             }
             BlockState rawTarget = decodedPalette.get(palIdx);
             if (rawTarget == null) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "unknown block state";
                 continue;
             }
 
             BlockPos pos = BlockPos.of(entry.packedPos());
             if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "not loaded";
                 continue;
             }
             if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) > maxReachSq) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "out of reach";
                 continue;
             }
             if (!level.mayInteract(player, pos)) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "protected area (spawn protection / claim)";
                 continue;
             }
 
@@ -140,6 +147,7 @@ public final class ServerPrinterEngine {
             BlockState sanitized = PrinterBlockRules.sanitizeTargetState(rawTarget, current, creative, level, pos);
             if (sanitized == null) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "block not placeable in survival";
                 continue;
             }
             if (redstoneSafe) {
@@ -179,6 +187,7 @@ public final class ServerPrinterEngine {
                     lastSoundState = sanitized;
                 } else if (sameOut.rejected) {
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "state fix not possible";
                 } else {
                     skipped++;
                 }
@@ -197,6 +206,7 @@ public final class ServerPrinterEngine {
                     lastSoundState = sanitized;
                 } else if (convOut.rejected) {
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "conversion not possible (tool or items)";
                 } else {
                     skipped++;
                 }
@@ -206,26 +216,31 @@ public final class ServerPrinterEngine {
             // ------------------------------------------------------------------ Case C: Fresh placement into air/replaceable
             if (current.getFluidState().isSource() && !replaceFluids) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "fluid source (Replace Fluids off)";
                 continue;
             }
             if (targetBlock instanceof FallingBlock) {
                 BlockState below = level.getBlockState(pos.below());
                 if (below.isAir() || below.canBeReplaced()) {
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "falling block without support";
                     continue;
                 }
             }
             if (!sanitized.canSurvive(level, pos)) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "block cannot survive there";
                 continue;
             }
             if (!effectiveAirPlace && !PrinterBlockRules.hasAnySolidNeighbor(level, pos, null)) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "nothing to place against (Print In Air off)";
                 continue;
             }
             if (!sanitized.getCollisionShape(level, pos).isEmpty()
                     && !level.isUnobstructed(sanitized, pos, CollisionContext.of(player))) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "an entity is in the way";
                 continue;
             }
 
@@ -245,6 +260,7 @@ public final class ServerPrinterEngine {
                         || placedPartnerPositions.contains(topPos.asLong())
                         || !canReplacePartner(player, level, topPos, upper, creative)) {
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "out of reach";
                     continue;
                 }
                 Item item = targetBlock.asItem();
@@ -253,6 +269,7 @@ public final class ServerPrinterEngine {
                         || !ServerInventoryHelper.hasAll(player.getInventory(), reqs, allowShulkers))) {
                     if (item != Items.AIR) lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "missing items";
                     continue;
                 }
                 boolean ok = placeAtomicPair(level, pos, sanitized, current, topPos, upper, oldTop)
@@ -266,6 +283,7 @@ public final class ServerPrinterEngine {
                         lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     }
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "placement failed";
                     continue;
                 }
                 if (!creative) inventoryMutated = true;
@@ -293,6 +311,7 @@ public final class ServerPrinterEngine {
                         || placedPartnerPositions.contains(headPos.asLong())
                         || !canReplacePartner(player, level, headPos, headState, creative)) {
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "out of reach";
                     continue;
                 }
                 Item item = targetBlock.asItem();
@@ -301,6 +320,7 @@ public final class ServerPrinterEngine {
                         || !ServerInventoryHelper.hasAll(player.getInventory(), reqs, allowShulkers))) {
                     if (item != Items.AIR) lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "missing items";
                     continue;
                 }
                 boolean ok = placeAtomicPair(level, pos, sanitized, current, headPos, headState, oldHead)
@@ -314,6 +334,7 @@ public final class ServerPrinterEngine {
                         lastMissingItemId = BuiltInRegistries.ITEM.getKey(item).toString();
                     }
                     rejected.add(entry.packedPos());
+                    lastRejectReason = "placement failed";
                     continue;
                 }
                 if (!creative) inventoryMutated = true;
@@ -331,6 +352,7 @@ public final class ServerPrinterEngine {
             if (freshOut.missingItemId != null) lastMissingItemId = freshOut.missingItemId;
             if (!freshOut.applied) {
                 rejected.add(entry.packedPos());
+                lastRejectReason = "missing items or placement failed";
                 continue;
             }
 
@@ -359,7 +381,8 @@ public final class ServerPrinterEngine {
                     st.getPitch() * 0.8F
             );
         }
-        return new PrinterAckS2C(batch.batchSeq(), placed, stateFixed, skipped, List.copyOf(rejected), lastMissingItemId);
+        return new PrinterAckS2C(batch.batchSeq(), placed, stateFixed, skipped, List.copyOf(rejected), lastMissingItemId,
+                rejected.isEmpty() ? "" : lastRejectReason);
     }
 
     /**

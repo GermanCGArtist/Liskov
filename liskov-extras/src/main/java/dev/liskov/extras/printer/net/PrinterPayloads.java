@@ -177,7 +177,8 @@ public final class PrinterPayloads {
             int stateFixedCount,
             int skippedCount,
             List<Long> rejectedPositions,
-            String lastMissingItemId
+            String lastMissingItemId,
+            String lastRejectReason
     ) implements CustomPacketPayload {
         public static final Identifier CHANNEL_ID = Identifier.fromNamespaceAndPath(
                 PrinterWireConstants.CHANNEL_NAMESPACE, PrinterWireConstants.ACK_PATH);
@@ -196,6 +197,7 @@ public final class PrinterPayloads {
                         buf.writeLong(p.rejectedPositions.get(i));
                     }
                     buf.writeUtf(p.lastMissingItemId == null ? "" : p.lastMissingItemId, 256);
+                    buf.writeUtf(p.lastRejectReason == null ? "" : p.lastRejectReason, 256);
                 },
                 buf -> {
                     int seq = buf.readVarInt();
@@ -208,7 +210,8 @@ public final class PrinterPayloads {
                         rej.add(buf.readLong());
                     }
                     String missing = buf.readUtf(256);
-                    return new PrinterAckS2C(seq, placed, fixed, skipped, List.copyOf(rej), missing);
+                    String reason = buf.isReadable() ? buf.readUtf(256) : "";
+                    return new PrinterAckS2C(seq, placed, fixed, skipped, List.copyOf(rej), missing, reason);
                 }
         );
 

@@ -268,6 +268,13 @@ public final class LiskovPrinterPanel implements UiLayer {
             if (!c.lastMissingItem().isEmpty() && c.lastMissingAgeMs() < 6000L) {
                 MubTheme.textColored(MubTheme.WARN, "Missing: " + c.lastMissingItem());
             }
+            if (!c.lastRejectReason().isEmpty() && c.lastRejectAgeMs() < 6000L) {
+                MubTheme.textColored(MubTheme.WARN, "Server refused " + c.lastRejectCount() + ": " + c.lastRejectReason());
+            }
+            int cand = c.lastCandidates();
+            if (cand >= 0) {
+                MubTheme.textColored(MubTheme.DIM, "Placeable blocks in reach: " + cand);
+            }
             ImGui.popFont();
 
             ImGui.spacing();
@@ -303,9 +310,19 @@ public final class LiskovPrinterPanel implements UiLayer {
             String item = c.lastMissingItem().replace("minecraft:", "");
             label = "[SRV-PRINT: MISS " + item + "]";
             tone = SemanticColor.WARN;
+        } else if (c.isActivelyPrintingNow() && c.blocksPerSecond() == 0
+                && !c.lastRejectReason().isEmpty() && c.lastRejectAgeMs() < 2500L) {
+            label = "[SRV-PRINT: REFUSED " + c.lastRejectReason() + "]";
+            tone = SemanticColor.DANGER;
+        } else if (c.isActivelyPrintingNow() && c.blocksPerSecond() == 0 && c.lastCandidates() == 0) {
+            label = "[SRV-PRINT: NOTHING TO PLACE IN REACH]";
+            tone = SemanticColor.PLAYER;
         } else if (c.isActivelyPrintingNow()) {
             label = "[SRV-PRINT: ACTIVE " + c.blocksPerSecond() + "/s]";
             tone = SemanticColor.MR;
+        } else if (c.isPrintTriggered() && PrinterSchematics.current() == null) {
+            label = "[SRV-PRINT: NO SCHEMATIC]";
+            tone = SemanticColor.WARN;
         } else {
             label = "[SRV-PRINT: ARMED]";
             tone = SemanticColor.PLAYER;
