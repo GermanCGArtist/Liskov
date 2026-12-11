@@ -20,7 +20,7 @@ Liskov is built from a single multi-module Gradle repository that produces **two
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.4.2+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.2+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
+Drop `liskov-0.4.4+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.4+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
 
 ## Mod Suite
 
@@ -39,7 +39,11 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 
 - **`F8`**: Open / toggle the Liskov File Explorer (works from gameplay, Title/Pause screens, and mod UIs)
 - **`/liskov frame invisible|visible`** *(requires `liskov-extras`)*: Make the item frame or glow item frame you are looking at transparent (only its item shows) or visible again. Any player who may build can use it, within their own reach. **`/liskov frame fix|unfix`** (OP only) locks the frame so it can't be broken and its item can't be rotated or taken. Both set only the vanilla `Invisible`/`Fixed` entity flags, so the frames keep their state after Liskov is removed, and players don't need the mod to see them.
-- **`F9`** *(requires `liskov-extras`)*: Toggle Liskov Server-Side Litematica Printer per client (links with `litematica_printer` hotkeys & Litematica render layers; places exact `BlockState`s server-side at high speed without opening block inventories; falls back cleanly to client-side printer when OFF)
+- **`F9`** *(requires `liskov-extras`)*: Toggle Liskov Server-Side Litematica Printer per client (places exact `BlockState`s server-side at high speed without opening block inventories). It has its own copy of Litematica Printer's controls, so `litematica_printer` is optional:
+  - **`V`** (hold): print while held. **`Caps Lock`**: toggle printing mode. Rebind under Options > Controls > Liskov Extras.
+  - Range, Print In Air, Replace Fluid Source Blocks, Strip Logs and Interact Blocks live in the printer panel.
+  - The schematic comes from Litematica (respecting its render layers) or from Vitruvius' placements, so Litematica is optional too when Vitruvius is installed. Other mods can feed it through the `liskov_printer_schematic` entrypoint (a `Function<BlockPos, BlockState>`).
+  - If `litematica_printer` is installed, its hotkeys also start printing, and the panel can follow its settings.
 - **`Ctrl+P`**: Open the unified Liskov Command Palette (`Up`/`Down` to navigate, `Enter` to run, `Esc` to close)
 - **Unified Shortcuts UI & Mod Menu**: Rebind Liskov and installed Liskov-ecosystem mod shortcuts/keybinds from the `SHORTCUTS` window (via Command Palette, Overview Card, Explorer toolbar, or Mod Menu's config button)
 - **Explorer Shortcuts**: `Ctrl+F` search · `Ctrl+N` new window · `Ctrl+Shift+N` new folder · `Ctrl+W` close window · `Ctrl+A`/`C`/`X`/`V` select/copy/cut/paste · `F2` rename · `F5`/`Ctrl+R` reload · `Ctrl+1/2/3` Columns/List/Grid · `Delete` trash · `Esc` close
