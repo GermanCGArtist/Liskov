@@ -1,18 +1,31 @@
 package dev.liskov.core;
 
 import java.io.IOException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 /**
  * Windows-safe 2-second timestamp + file-size polling watcher (zero OS directory handle locks).
+ *
+ * <p>{@link #pollIfDue} is called from the game tick. It never walks the disk on that thread: it starts a scan on a
+ * background thread and, on a later call, hands that scan's events to the listeners (on the calling thread, so
+ * listeners can touch game and UI state). {@link #reloadNow} still scans on the caller's thread, for explicit
+ * user actions and tests. A scan reads each file's time and size from the directory listing it walks, without
+ * extra calls per file.
  */
 public final class ReloadWatcher {
     public static final long DEFAULT_POLL_MS = 2000L;
@@ -29,6 +42,15 @@ public final class ReloadWatcher {
     private final long pollIntervalMs;
     private volatile boolean enabled = true;
     private long lastPollMs;
+    /** The scan started by {@link #pollIfDue}; its events are delivered by the call after it finishes. */
+    private CompletableFuture<List<ReloadEvent>> background;
+
+    private static final ExecutorService SCANNER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Liskov reload watcher");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
 
     public ReloadWatcher() {
         this(DEFAULT_POLL_MS);
@@ -63,56 +85,85 @@ public final class ReloadWatcher {
     }
 
     public void pollIfDue(long nowMs) {
+        if (background != null) {
+            if (!background.isDone()) return;
+            List<ReloadEvent> events = background.getNow(List.of());
+            background = null;
+            deliver(events);
+        }
         if (!enabled) return;
         if (nowMs - lastPollMs < pollIntervalMs) return;
         lastPollMs = nowMs;
-        reloadNow();
+        background = CompletableFuture.supplyAsync(this::scanAll, SCANNER).exceptionally(t -> List.of());
     }
 
     /** Forces an immediate disk scan and emits {@link ReloadEvent}s for any created/modified/deleted files. */
-    public synchronized List<ReloadEvent> reloadNow() {
+    public List<ReloadEvent> reloadNow() {
         lastPollMs = System.currentTimeMillis();
+        List<ReloadEvent> events = scanAll();
+        deliver(events);
+        return events;
+    }
+
+    /** Scans every root; synchronized, so a background scan and {@link #reloadNow} never interleave. */
+    private synchronized List<ReloadEvent> scanAll() {
         List<ReloadEvent> events = new ArrayList<>();
         for (WatchRoot root : roots) {
             List<Path> changed = scanRoot(root.directory());
-            if (!changed.isEmpty()) {
-                ReloadEvent ev = new ReloadEvent(root.namespaceId(), List.copyOf(changed));
-                events.add(ev);
-                for (Consumer<ReloadEvent> l : listeners) {
-                    l.accept(ev);
-                }
-            }
+            if (!changed.isEmpty()) events.add(new ReloadEvent(root.namespaceId(), List.copyOf(changed)));
         }
         return events;
     }
 
-    private void seedBaseline(Path dir) {
-        if (!Files.isDirectory(dir)) return;
-        try (Stream<Path> walk = Files.walk(dir, 6)) {
-            for (Path p : walk.filter(Files::isRegularFile).toList()) {
-                if (isIgnored(p)) continue;
-                known.put(p, stampOf(p));
+    private void deliver(List<ReloadEvent> events) {
+        for (ReloadEvent ev : events) {
+            for (Consumer<ReloadEvent> l : listeners) {
+                l.accept(ev);
             }
+        }
+    }
+
+    private synchronized void seedBaseline(Path dir) {
+        known.putAll(stamps(dir));
+    }
+
+    /** Every watched file under {@code dir} (6 levels deep) with its time and size, from one walk. */
+    private static Map<Path, FileStamp> stamps(Path dir) {
+        Map<Path, FileStamp> out = new LinkedHashMap<>();
+        if (!Files.isDirectory(dir)) return out;
+        try {
+            Files.walkFileTree(dir, EnumSet.noneOf(FileVisitOption.class), 6, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes attrs) {
+                    // caches and version stores are never reported, so their files are not even listed
+                    String name = d.equals(dir) || d.getFileName() == null ? "" : d.getFileName().toString();
+                    return name.equals(".cache") || name.equals(".liskov-vcs") ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path p, BasicFileAttributes attrs) {
+                    if (attrs.isRegularFile() && !isIgnored(p)) {
+                        out.put(p, new FileStamp(attrs.lastModifiedTime().toMillis(), attrs.size()));
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path p, IOException e) {
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException ignored) {
         }
+        return out;
     }
 
     private List<Path> scanRoot(Path dir) {
         List<Path> changed = new ArrayList<>();
-        Map<Path, FileStamp> current = new LinkedHashMap<>();
-        if (Files.isDirectory(dir)) {
-            try (Stream<Path> walk = Files.walk(dir, 6)) {
-                for (Path p : walk.filter(Files::isRegularFile).toList()) {
-                    if (isIgnored(p)) continue;
-                    FileStamp st = stampOf(p);
-                    current.put(p, st);
-                    FileStamp prev = known.get(p);
-                    if (prev == null || !prev.equals(st)) {
-                        changed.add(p);
-                    }
-                }
-            } catch (IOException ignored) {
-            }
+        Map<Path, FileStamp> current = stamps(dir);
+        for (var e : current.entrySet()) {
+            FileStamp prev = known.get(e.getKey());
+            if (prev == null || !prev.equals(e.getValue())) changed.add(e.getKey());
         }
         // Detect deletions inside this root
         List<Path> deleted = new ArrayList<>();
@@ -130,13 +181,5 @@ public final class ReloadWatcher {
     private static boolean isIgnored(Path p) {
         String s = p.toString().replace('\\', '/');
         return s.contains("/.cache/") || s.contains("/.liskov-vcs/") || s.endsWith(".tmp");
-    }
-
-    private static FileStamp stampOf(Path p) {
-        try {
-            return new FileStamp(Files.getLastModifiedTime(p).toMillis(), Files.size(p));
-        } catch (IOException e) {
-            return new FileStamp(0L, -1L);
-        }
     }
 }
