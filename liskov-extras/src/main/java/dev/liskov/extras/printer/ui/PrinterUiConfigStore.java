@@ -30,6 +30,12 @@ public final class PrinterUiConfigStore {
         public boolean redstoneSafe = true;
         public boolean copySignText = true;
         public boolean showHudPill = true;
+        // Litematica Printer style controls
+        public boolean printingMode = false;
+        public boolean printInAir = false;
+        public boolean replaceFluids = true;
+        public boolean stripLogs = true;
+        public boolean interactBlocks = true;
     }
 
     private PrinterUiConfigStore() {}

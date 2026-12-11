@@ -13,8 +13,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
@@ -68,6 +70,14 @@ public final class LiskovPrinterClient {
     private volatile boolean redstoneSafe = true;
     private volatile boolean copySignText = true;
     private volatile boolean showHudPill = true;
+
+    // Litematica Printer style controls (own copy, so litematica_printer is optional)
+    private volatile boolean printingMode = false;
+    private volatile boolean printKeyHeld = false;
+    private volatile boolean printInAir = false;
+    private volatile boolean replaceFluids = true;
+    private volatile boolean stripLogs = true;
+    private volatile boolean interactBlocks = true;
 
     // Runtime scanning state
     private final AtomicInteger batchSeq = new AtomicInteger(1);
@@ -150,6 +160,21 @@ public final class LiskovPrinterClient {
         this.fixWrongStates = fixWrongStates;
         this.copySignText = copySignText;
         this.showHudPill = showHudPill;
+    }
+
+    /** Restores the Litematica Printer style controls saved in printer.json. */
+    public void applyPersistedControls(
+            boolean printingMode,
+            boolean printInAir,
+            boolean replaceFluids,
+            boolean stripLogs,
+            boolean interactBlocks
+    ) {
+        this.printingMode = printingMode;
+        this.printInAir = printInAir;
+        this.replaceFluids = replaceFluids;
+        this.stripLogs = stripLogs;
+        this.interactBlocks = interactBlocks;
     }
 
     private void notifyChanged() {
@@ -243,6 +268,93 @@ public final class LiskovPrinterClient {
         }
     }
 
+    // ------------------------------------------------------------------ Litematica Printer style controls
+
+    /** Printing mode: prints continuously while on (Litematica Printer's "printingMode", toggled with Caps Lock). */
+    public boolean printingMode() { return printingMode; }
+
+    public void setPrintingMode(boolean v) {
+        if (this.printingMode != v) {
+            this.printingMode = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean togglePrintingMode() {
+        setPrintingMode(!printingMode);
+        return printingMode;
+    }
+
+    /** Set every tick from the "Print" key (hold to print, like Litematica Printer's V). */
+    public void setPrintKeyHeld(boolean held) { this.printKeyHeld = held; }
+
+    public boolean printKeyHeld() { return printKeyHeld; }
+
+    public boolean printInAir() { return printInAir; }
+
+    public void setPrintInAir(boolean v) {
+        if (this.printInAir != v) {
+            this.printInAir = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean replaceFluids() { return replaceFluids; }
+
+    public void setReplaceFluids(boolean v) {
+        if (this.replaceFluids != v) {
+            this.replaceFluids = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean stripLogs() { return stripLogs; }
+
+    public void setStripLogs(boolean v) {
+        if (this.stripLogs != v) {
+            this.stripLogs = v;
+            notifyChanged();
+        }
+    }
+
+    public boolean interactBlocks() { return interactBlocks; }
+
+    public void setInteractBlocks(boolean v) {
+        if (this.interactBlocks != v) {
+            this.interactBlocks = v;
+            notifyChanged();
+        }
+    }
+
+    /** True when the settings come from an installed Litematica Printer instead of Liskov's own. */
+    public boolean followsPrinterMod() {
+        return usePrinterModRange && LitematicaPrinterBridge.isPrinterModLoaded();
+    }
+
+    public boolean effectivePrintInAir() {
+        return followsPrinterMod() ? LitematicaPrinterBridge.getPrinterModAirPlace() : printInAir;
+    }
+
+    public boolean effectiveReplaceFluids() {
+        return followsPrinterMod() ? LitematicaPrinterBridge.getPrinterModReplaceFluids() : replaceFluids;
+    }
+
+    public boolean effectiveStripLogs() {
+        return followsPrinterMod() ? LitematicaPrinterBridge.getPrinterModStripLogs() : stripLogs;
+    }
+
+    public boolean effectiveInteractBlocks() {
+        return followsPrinterMod() ? LitematicaPrinterBridge.getPrinterModInteractBlocks() : interactBlocks;
+    }
+
+    /**
+     * Whether the player asked to print right now: Liskov's printing mode or held Print key, or
+     * Litematica Printer's own printing mode / Print hotkey when that mod is installed.
+     */
+    public boolean isPrintTriggered() {
+        return printingMode || printKeyHeld || LitematicaPrinterBridge.isPrinterHotkeysActive();
+    }
+
     public PrinterCapsS2C serverCaps() { return serverCaps; }
 
     public boolean isServerSupported() { return serverCaps != null; }
@@ -258,8 +370,8 @@ public final class LiskovPrinterClient {
 
     public boolean isActivelyPrintingNow() {
         return isEffectivelyActive()
-                && LitematicaPrinterBridge.isPrinterHotkeysActive()
-                && LitematicaPrinterBridge.getSchematicWorld() != null;
+                && isPrintTriggered()
+                && PrinterSchematics.current() != null;
     }
 
     public int effectiveMaxBlocksPerTick() {
@@ -268,7 +380,7 @@ public final class LiskovPrinterClient {
     }
 
     public double effectiveReach() {
-        double base = usePrinterModRange ? LitematicaPrinterBridge.getPrinterModRange() : reach;
+        double base = followsPrinterMod() ? LitematicaPrinterBridge.getPrinterModRange() : reach;
         PrinterCapsS2C caps = serverCaps;
         return caps == null ? base : Math.min(base, caps.maxReach());
     }
@@ -293,8 +405,9 @@ public final class LiskovPrinterClient {
     // ------------------------------------------------------------------ Tick Hook
 
     /**
-     * Called from {@code LitematicaPrinterMixin} when {@code litematica_printer}'s {@code Printer.onGameTick()}
-     * runs and Liskov's server-side printer is active for this client.
+     * Runs one printer scan. Called every client tick by Liskov Extras itself, and also from
+     * {@code LitematicaPrinterMixin} when {@code litematica_printer} is installed; a second call in the same
+     * game tick does nothing.
      */
     public void onPrinterTickHook() {
         Minecraft mc = Minecraft.getInstance();
@@ -303,11 +416,11 @@ public final class LiskovPrinterClient {
         if (mc.gui != null && mc.gui.screen() != null) return;
         LocalPlayer player = mc.player;
         if (!isEffectivelyActive()) return;
-        if (!LitematicaPrinterBridge.isPrinterHotkeysActive()) return;
+        if (!isPrintTriggered()) return;
         if (player.isSpectator() || !player.mayBuild()) return;
 
-        Level schematicWorld = LitematicaPrinterBridge.getSchematicWorld();
-        if (schematicWorld == null) return;
+        PrinterSchematics.View schematic = PrinterSchematics.current();
+        if (schematic == null) return;
 
         if (mc.level != lastLevel) {
             lastLevel = mc.level;
@@ -338,12 +451,12 @@ public final class LiskovPrinterClient {
         int effCap = Math.max(1, effectiveMaxBlocksPerTick());
         boolean creative = player.hasInfiniteMaterials();
         boolean allowShulkers = caps.allowShulkerPull();
-        boolean airPlace = caps.allowAirPlace() && LitematicaPrinterBridge.getPrinterModAirPlace();
-        boolean replaceFluids = LitematicaPrinterBridge.getPrinterModReplaceFluids();
-        boolean toolConv = caps.allowToolConversions() && LitematicaPrinterBridge.getPrinterModStripLogs();
+        boolean airPlace = caps.allowAirPlace() && effectivePrintInAir();
+        boolean replaceFluids = effectiveReplaceFluids();
+        boolean toolConv = caps.allowToolConversions() && effectiveStripLogs();
         boolean stateFix = caps.allowStateFix() && fixWrongStates;
         boolean rsSafe = redstoneSafe;
-        boolean signCopy = caps.allowSignTextCopy() && copySignText && LitematicaPrinterBridge.getPrinterModInteractBlocks();
+        boolean signCopy = caps.allowSignTextCopy() && copySignText && effectiveInteractBlocks();
 
         Map<Item, Integer> availableCounts = creative
                 ? Map.of()
@@ -354,6 +467,7 @@ public final class LiskovPrinterClient {
         int rCeil = (int) Math.ceil(effReach);
 
         List<Candidate> candidates = new ArrayList<>();
+        Item firstMissing = null;
         BlockPos.MutableBlockPos mPos = new BlockPos.MutableBlockPos();
 
         for (int dy = -rCeil; dy <= rCeil; dy++) {
@@ -370,13 +484,11 @@ public final class LiskovPrinterClient {
                     if (distSq > effReachSq) continue;
 
                     BlockPos pos = mPos.immutable();
-                    if (!LitematicaPrinterBridge.isWithinRenderLayer(pos)) continue;
-
                     long packed = pos.asLong();
                     if (isOnCooldown(packed, nowTick)) continue;
 
-                    BlockState rawTarget = schematicWorld.getBlockState(pos);
-                    if (rawTarget.isAir()) continue;
+                    BlockState rawTarget = schematic.stateAt(pos);
+                    if (rawTarget == null || rawTarget.isAir()) continue;
 
                     BlockState current = mc.level.getBlockState(pos);
                     if (current.equals(rawTarget)) continue;
@@ -399,8 +511,8 @@ public final class LiskovPrinterClient {
                         if (!mc.level.isInWorldBounds(partnerPos) || eyePos.distanceToSqr(Vec3.atCenterOf(partnerPos)) > effReachSq) {
                             continue;
                         }
-                        BlockState schTop = schematicWorld.getBlockState(partnerPos);
-                        if (!schTop.is(targetBlock) || !schTop.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                        BlockState schTop = schematic.stateAt(partnerPos);
+                        if (schTop == null || !schTop.is(targetBlock) || !schTop.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
                                 || schTop.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) != DoubleBlockHalf.UPPER) {
                             continue;
                         }
@@ -413,8 +525,8 @@ public final class LiskovPrinterClient {
                         if (!mc.level.isInWorldBounds(partnerPos) || eyePos.distanceToSqr(Vec3.atCenterOf(partnerPos)) > effReachSq) {
                             continue;
                         }
-                        BlockState schHead = schematicWorld.getBlockState(partnerPos);
-                        if (!schHead.is(targetBlock) || !schHead.hasProperty(BlockStateProperties.BED_PART)
+                        BlockState schHead = schematic.stateAt(partnerPos);
+                        if (schHead == null || !schHead.is(targetBlock) || !schHead.hasProperty(BlockStateProperties.BED_PART)
                                 || schHead.getValue(BlockStateProperties.BED_PART) != BedPart.HEAD) {
                             continue;
                         }
@@ -424,6 +536,7 @@ public final class LiskovPrinterClient {
                         List<Requirement> reqs = ServerPrinterEngine.requirementsForClient(
                                 player, sanitized, current, toolConv, availableCounts);
                         if (reqs == null || !hasCounts(availableCounts, reqs)) {
+                            if (firstMissing == null) firstMissing = missingItem(availableCounts, reqs, sanitized);
                             continue;
                         }
                     }
@@ -470,14 +583,18 @@ public final class LiskovPrinterClient {
                     boolean supportFirst = current.isAir()
                             && !(targetBlock instanceof FallingBlock)
                             && partnerPos == null
-                            && sanitized.isCollisionShapeFullBlock(schematicWorld, pos);
-                    SignPayload signData = signCopy ? extractSignPayload(schematicWorld, pos) : null;
+                            && sanitized.isCollisionShapeFullBlock(mc.level, pos);
+                    SignPayload signData = signCopy ? extractSignPayload(schematic.signAt(pos)) : null;
                     candidates.add(new Candidate(pos, partnerPos, sanitized, supportFirst, distSq, signData));
                 }
             }
         }
 
-        if (candidates.isEmpty()) return;
+        if (candidates.isEmpty()) {
+            // nothing placeable in reach: say which material stopped it (the server never sees these blocks)
+            noteMissing(firstMissing);
+            return;
+        }
 
         if (rsSafe) {
             // careful order: plain blocks first, then redstone parts, power sources and observers last; a later
@@ -592,8 +709,25 @@ public final class LiskovPrinterClient {
         }
     }
 
-    private SignPayload extractSignPayload(Level schematicWorld, BlockPos pos) {
-        if (!(schematicWorld.getBlockEntity(pos) instanceof SignBlockEntity signBe)) return null;
+    private void noteMissing(Item item) {
+        if (item == null || item == Items.AIR) return;
+        lastMissingItem = BuiltInRegistries.ITEM.getKey(item).toString();
+        lastMissingAtMs = System.currentTimeMillis();
+    }
+
+    private static Item missingItem(Map<Item, Integer> stock, List<Requirement> reqs, BlockState target) {
+        if (reqs != null) {
+            Map<Item, Integer> needed = new HashMap<>();
+            for (Requirement r : reqs) needed.merge(r.item(), r.count(), Integer::sum);
+            for (var e : needed.entrySet()) {
+                if (stock.getOrDefault(e.getKey(), 0) < e.getValue()) return e.getKey();
+            }
+        }
+        return target.getBlock().asItem();
+    }
+
+    private SignPayload extractSignPayload(SignBlockEntity signBe) {
+        if (signBe == null) return null;
         SignText front = signBe.getText(SignTextSlot.FRONT);
         SignText back = signBe.getText(SignTextSlot.BACK);
         List<String> frontLines = extractLines(front);

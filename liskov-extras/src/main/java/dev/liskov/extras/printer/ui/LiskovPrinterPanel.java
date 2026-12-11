@@ -1,7 +1,9 @@
 package dev.liskov.extras.printer.ui;
 
 import dev.liskov.core.SemanticColor;
+import dev.liskov.extras.LiskovExtrasClientMod;
 import dev.liskov.extras.printer.net.LiskovPrinterClient;
+import dev.liskov.extras.printer.net.PrinterSchematics;
 import dev.liskov.extras.printer.net.LitematicaPrinterBridge;
 import dev.liskov.extras.printer.net.PrinterPayloads.PrinterCapsS2C;
 import dev.liskov.ui.host.InputMap;
@@ -33,6 +35,11 @@ public final class LiskovPrinterPanel implements UiLayer {
     private final ImBoolean redstoneSafeBuf = new ImBoolean(true);
     private final ImBoolean copySignBuf = new ImBoolean(true);
     private final ImBoolean showPillBuf = new ImBoolean(true);
+    private final ImBoolean printingModeBuf = new ImBoolean(false);
+    private final ImBoolean printInAirBuf = new ImBoolean(false);
+    private final ImBoolean replaceFluidsBuf = new ImBoolean(true);
+    private final ImBoolean stripLogsBuf = new ImBoolean(true);
+    private final ImBoolean interactBlocksBuf = new ImBoolean(true);
 
     private LiskovPrinterPanel() {}
 
@@ -136,10 +143,18 @@ public final class LiskovPrinterPanel implements UiLayer {
             }
 
             ImGui.sameLine();
-            if (printerModLoaded) {
-                MubWidgets.termBadge("LINKED: litematica_printer", SemanticColor.PLAYER);
+            String sources = PrinterSchematics.describeSources();
+            if (sources.isEmpty()) {
+                MubWidgets.termBadge("NO SCHEMATIC SOURCE", SemanticColor.WARN);
+                MubWidgets.tooltip("Schematic Source", "Install Litematica or Vitruvius and load a schematic to print.");
             } else {
-                MubWidgets.termBadge("MISSING: litematica_printer", SemanticColor.WARN);
+                MubWidgets.termBadge("SCHEMATIC: " + sources, SemanticColor.PLAYER);
+            }
+            if (printerModLoaded) {
+                ImGui.sameLine();
+                MubWidgets.termBadge("LINKED: litematica_printer", SemanticColor.PLAYER);
+                MubWidgets.tooltip("Litematica Printer",
+                        "Optional. Its Print / printing mode hotkeys also start Liskov's printer.");
             }
             if (srvLoaded) {
                 ImGui.sameLine();
@@ -161,7 +176,7 @@ public final class LiskovPrinterPanel implements UiLayer {
                 c.toggle();
             }
             MubWidgets.tooltip("Per-Client Toggle",
-                    "Activates/deactivates server-side placement for THIS client only. When OFF, standard client-side litematica_printer runs.");
+                    "Activates/deactivates server-side placement for THIS client only. When OFF and litematica_printer is installed, its client-side printing runs.");
 
             ImGui.spacing();
             MubWidgets.sectionHeader("SPEED & REACH (CAPPED BY SERVER)");
@@ -174,18 +189,53 @@ public final class LiskovPrinterPanel implements UiLayer {
             }
             MubWidgets.tooltip("Placement Speed", "Effective: " + c.effectiveMaxBlocksPerTick() + " blocks/tick (server max: " + maxSpeed + ")");
 
-            usePrinterRangeBuf.set(c.usePrinterModRange());
-            if (ImGui.checkbox("Use Litematica Printer's Range Setting##lp_pr", usePrinterRangeBuf)) {
-                c.setUsePrinterModRange(usePrinterRangeBuf.get());
+            if (printerModLoaded) {
+                usePrinterRangeBuf.set(c.usePrinterModRange());
+                if (ImGui.checkbox("Use Litematica Printer's Settings##lp_pr", usePrinterRangeBuf)) {
+                    c.setUsePrinterModRange(usePrinterRangeBuf.get());
+                }
+                MubWidgets.tooltip("Litematica Printer Settings",
+                        "Take range, print in air, replace fluids, strip logs and interact blocks from Litematica Printer's config.");
             }
 
-            ImGui.beginDisabled(c.usePrinterModRange());
+            ImGui.beginDisabled(c.followsPrinterMod());
             reachBuf.set((float) Math.min(c.reach(), maxReach));
             if (ImGui.sliderFloat("Reach (Blocks)##lp_rch", reachBuf.getData(), 1.0f, (float) maxReach, "%.1f")) {
                 c.setReach(reachBuf.get());
             }
             ImGui.endDisabled();
             MubWidgets.tooltip("Placement Reach", "Effective: " + String.format("%.1f", c.effectiveReach()) + " blocks (server max: " + maxReach + ")");
+
+            ImGui.spacing();
+            MubWidgets.sectionHeader("PRINTING (LITEMATICA PRINTER CONTROLS)");
+            printingModeBuf.set(c.printingMode());
+            if (ImGui.checkbox("Printing Mode (" + LiskovExtrasClientMod.printingModeKeyName() + ")##lp_pm", printingModeBuf)) {
+                c.setPrintingMode(printingModeBuf.get());
+            }
+            MubWidgets.tooltip("Printing Mode",
+                    "Prints continuously while on. Or hold " + LiskovExtrasClientMod.printKeyName()
+                    + " to print only while the key is down. Rebind both under Options > Controls > Liskov Extras.");
+            ImGui.beginDisabled(c.followsPrinterMod());
+            printInAirBuf.set(c.printInAir());
+            if (ImGui.checkbox("Print In Air##lp_air", printInAirBuf)) {
+                c.setPrintInAir(printInAirBuf.get());
+            }
+            MubWidgets.tooltip("Print In Air", "Place blocks with no neighbour to place against (if the server allows it).");
+            replaceFluidsBuf.set(c.replaceFluids());
+            if (ImGui.checkbox("Replace Fluid Source Blocks##lp_fl", replaceFluidsBuf)) {
+                c.setReplaceFluids(replaceFluidsBuf.get());
+            }
+            stripLogsBuf.set(c.stripLogs());
+            if (ImGui.checkbox("Strip Logs##lp_strip", stripLogsBuf)) {
+                c.setStripLogs(stripLogsBuf.get());
+            }
+            MubWidgets.tooltip("Strip Logs", "Use normal logs and an axe for stripped logs and wood, and other tool conversions.");
+            interactBlocksBuf.set(c.interactBlocks());
+            if (ImGui.checkbox("Interact Blocks##lp_int", interactBlocksBuf)) {
+                c.setInteractBlocks(interactBlocksBuf.get());
+            }
+            MubWidgets.tooltip("Interact Blocks", "Allow interactions after placing, such as writing the schematic's sign text.");
+            ImGui.endDisabled();
 
             ImGui.spacing();
             MubWidgets.sectionHeader("BEHAVIOR");
@@ -222,7 +272,8 @@ public final class LiskovPrinterPanel implements UiLayer {
 
             ImGui.spacing();
             MubTheme.textColored(MubTheme.DIM,
-                    "Trigger printing with Litematica Printer's PRINT_MODE / PRINT hotkeys & Render Layers.");
+                    "Hold " + LiskovExtrasClientMod.printKeyName() + " to print, or toggle printing mode with "
+                    + LiskovExtrasClientMod.printingModeKeyName() + ". Render layers limit what is printed.");
             ImGui.spacing();
             if (MubWidgets.termButton(LiskovIcons.label(LiskovIcons.KEYBOARD, "SHORTCUTS & KEYBINDS..."), SemanticColor.FOCUS)) {
                 LiskovShortcutsWindow.get().open("liskov");

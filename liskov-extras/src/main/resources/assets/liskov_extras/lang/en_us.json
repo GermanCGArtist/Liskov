@@ -1,5 +1,7 @@
 {
   "key.category.liskov_extras.main": "Liskov Extras",
   "key.liskov_extras.printer_toggle": "Toggle Server-Side Litematica Printer",
-  "key.liskov_extras.printer_panel": "Open Server-Side Printer Settings"
+  "key.liskov_extras.printer_panel": "Open Server-Side Printer Settings",
+  "key.liskov_extras.print": "Print (hold)",
+  "key.liskov_extras.printing_mode": "Toggle Printing Mode"
 }
