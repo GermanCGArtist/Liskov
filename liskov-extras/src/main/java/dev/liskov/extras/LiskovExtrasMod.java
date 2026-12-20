@@ -1,6 +1,7 @@
 package dev.liskov.extras;
 
 import dev.liskov.extras.frames.ItemFrameCommands;
+import dev.liskov.extras.neurath.NeurathMod;
 import dev.liskov.extras.printer.net.LiskovPrinterServer;
 import dev.liskov.extras.printer.net.PrinterPayloads;
 import dev.liskov.net.LiskovNetMod;
@@ -10,8 +11,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Common Fabric entrypoint for Liskov Extras: registers optional non-vanilla gameplay
- * extensions (the Server-Side Litematica Printer and transparent item frames) and attaches their subcommands
- * under {@code /liskov}.
+ * extensions (the Server-Side Litematica Printer, transparent item frames, and merged Neurath
+ * transit/Spectate) and attaches their subcommands under {@code /liskov} (plus top-level
+ * {@code /spectate} and {@code /return}).
  */
 public final class LiskovExtrasMod implements ModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("liskov-extras");
@@ -22,6 +24,7 @@ public final class LiskovExtrasMod implements ModInitializer {
         LiskovPrinterServer.get().init();
         LiskovNetMod.registerSubcommand(LiskovPrinterServer.get()::registerCommands);
         LiskovNetMod.registerSubcommand(ItemFrameCommands::registerCommands);
-        LOG.info("[Liskov Extras] Initialized server-side gameplay extensions.");
+        NeurathMod.initCommon();
+        LOG.info("[Liskov Extras] Initialized server-side gameplay extensions (including merged Neurath & /spectate).");
     }
 }

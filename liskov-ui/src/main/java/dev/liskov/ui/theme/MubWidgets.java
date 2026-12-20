@@ -180,15 +180,44 @@ public final class MubWidgets {
     // ------------------------------------------------------------------ ToastHost
 
     public static final class ToastHost {
-        private record Toast(String msg, SemanticColor role, long expiresMs) {}
+        private static final class Toast {
+            final int id;
+            final String msg;
+            final SemanticColor role;
+            final String actionLabel;
+            final Runnable onAction;
+            long expiresMs;
+
+            Toast(int id, String msg, SemanticColor role, String actionLabel, Runnable onAction, long expiresMs) {
+                this.id = id;
+                this.msg = msg;
+                this.role = role;
+                this.actionLabel = actionLabel;
+                this.onAction = onAction;
+                this.expiresMs = expiresMs;
+            }
+        }
+
         private static final Deque<Toast> TOASTS = new ArrayDeque<>();
+        private static int nextId = 1;
 
         private ToastHost() {}
 
         public static void push(String message, SemanticColor role) {
+            push(message, role, null, null);
+        }
+
+        public static void push(String message, SemanticColor role, String actionLabel, Runnable onAction) {
             if (message == null || message.isBlank()) return;
+            long duration = (actionLabel != null && onAction != null) ? 6000L : 3500L;
             synchronized (TOASTS) {
-                TOASTS.addLast(new Toast(message, role == null ? SemanticColor.FOCUS : role, System.currentTimeMillis() + 3500L));
+                TOASTS.addLast(new Toast(
+                        nextId++,
+                        message,
+                        role == null ? SemanticColor.FOCUS : role,
+                        actionLabel,
+                        onAction,
+                        System.currentTimeMillis() + duration));
                 while (TOASTS.size() > 5) TOASTS.removeFirst();
             }
         }
@@ -202,23 +231,62 @@ public final class MubWidgets {
                 active = List.copyOf(TOASTS);
             }
             var vp = ImGui.getMainViewport();
-            float x = vp.getPosX() + vp.getSizeX() - 16f;
-            float y = vp.getPosY() + vp.getSizeY() - 16f;
+            float rightX = vp.getPosX() + vp.getSizeX() - 16f;
+            float bottomY = vp.getPosY() + vp.getSizeY() - 16f;
             ImDrawList dl = ImGui.getForegroundDrawList();
+            float mouseX = ImGui.getMousePosX();
+            float mouseY = ImGui.getMousePosY();
+            boolean clicked = ImGui.isMouseClicked(0);
+
             MubTheme.push(MubTheme.small());
             for (int i = active.size() - 1; i >= 0; i--) {
                 Toast t = active.get(i);
+                boolean hasAction = t.actionLabel != null && !t.actionLabel.isBlank() && t.onAction != null;
                 ImVec2 sz = ImGui.calcTextSize(t.msg);
-                float bw = Math.min(460f, sz.x + 26f);
-                float bh = 26f;
-                float bx = x - bw;
-                float by = y - bh;
+                ImVec2 actSz = hasAction ? ImGui.calcTextSize(t.actionLabel) : new ImVec2(0f, 0f);
+                float actW = hasAction ? actSz.x + 14f : 0f;
+                float bw = Math.min(520f, sz.x + 26f + (hasAction ? actW + 10f : 0f));
+                float bh = hasAction ? 28f : 26f;
+                float bx = rightX - bw;
+                float by = bottomY - bh;
+
+                boolean hovered = mouseX >= bx && mouseX <= bx + bw && mouseY >= by && mouseY <= by + bh;
+                if (hovered) {
+                    synchronized (TOASTS) {
+                        t.expiresMs = Math.max(t.expiresMs, now + 450L);
+                    }
+                }
+
                 int accent = MubTheme.u32(MubTheme.colorFor(t.role));
                 dl.addRectFilled(bx, by, bx + bw, by + bh, MubTheme.u32(MubTheme.PANEL, 0.96f));
-                dl.addRect(bx, by, bx + bw, by + bh, MubTheme.u32(MubTheme.BORDER_HI));
+                dl.addRect(bx, by, bx + bw, by + bh, MubTheme.u32(hovered ? MubTheme.ACCENT : MubTheme.BORDER_HI));
                 dl.addRectFilled(bx, by, bx + 3f, by + bh, accent);
+
+                float textMaxX = hasAction ? (bx + bw - actW - 14f) : (bx + bw - 8f);
+                dl.pushClipRect(bx + 8f, by, textMaxX, by + bh, true);
                 dl.addText(bx + 10f, by + (bh - sz.y) * 0.5f, MubTheme.u32(MubTheme.FG), t.msg);
-                y = by - 6f;
+                dl.popClipRect();
+
+                if (hasAction) {
+                    float abx0 = bx + bw - actW - 6f;
+                    float aby0 = by + 4f;
+                    float abx1 = bx + bw - 6f;
+                    float aby1 = by + bh - 4f;
+                    boolean actHover = mouseX >= abx0 && mouseX <= abx1 && mouseY >= aby0 && mouseY <= aby1;
+                    dl.addRectFilled(abx0, aby0, abx1, aby1, MubTheme.u32(actHover ? MubTheme.HOVER : MubTheme.BTN));
+                    dl.addRect(abx0, aby0, abx1, aby1, accent);
+                    dl.addText(abx0 + 7f, aby0 + (aby1 - aby0 - actSz.y) * 0.5f, accent, t.actionLabel);
+                    if (actHover && clicked) {
+                        synchronized (TOASTS) {
+                            TOASTS.removeIf(item -> item.id == t.id);
+                        }
+                        try {
+                            t.onAction.run();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+                bottomY = by - 6f;
             }
             ImGui.popFont();
         }

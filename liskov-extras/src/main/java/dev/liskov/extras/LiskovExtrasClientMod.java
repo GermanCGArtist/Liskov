@@ -3,6 +3,7 @@ package dev.liskov.extras;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.liskov.core.SemanticColor;
 import dev.liskov.core.ShortcutStore;
+import dev.liskov.extras.neurath.client.NeurathClientMod;
 import dev.liskov.extras.printer.net.LiskovPrinterClient;
 import dev.liskov.extras.printer.ui.LiskovPrinterPanel;
 import dev.liskov.extras.printer.ui.PrinterUiConfigStore;
@@ -30,6 +31,7 @@ public final class LiskovExtrasClientMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         initServerPrinter();
+        NeurathClientMod.initClient();
         LiskovUiHost.register(LiskovPrinterPanel.get());
 
         ShortcutRegistry reg = ShortcutRegistry.get();

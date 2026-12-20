@@ -62,6 +62,23 @@ public final class MubTheme {
         public boolean pauseOverviewOpen = true;
         public boolean showMenuOverview = true;
         public String defaultViewMode = "columns";
+        public String lastDriveId = "local";
+        public String lastNamespaceId = "schematics";
+        public String sortColumn = "name";
+        public boolean sortAscending = true;
+        public float sidebarWidth = 185f;
+        public float inspectorWidth = 375f;
+
+        public void normalize() {
+            if (defaultViewMode == null || defaultViewMode.isBlank()) defaultViewMode = "columns";
+            if (lastDriveId == null || lastDriveId.isBlank()) lastDriveId = "local";
+            if (lastNamespaceId == null || lastNamespaceId.isBlank()) lastNamespaceId = "schematics";
+            if (sortColumn == null || sortColumn.isBlank()) sortColumn = "name";
+            if (Float.isNaN(sidebarWidth) || sidebarWidth < 130f) sidebarWidth = Math.max(130f, Float.isNaN(sidebarWidth) ? 185f : sidebarWidth);
+            if (sidebarWidth > 360f) sidebarWidth = 360f;
+            if (Float.isNaN(inspectorWidth) || inspectorWidth < 260f) inspectorWidth = Math.max(260f, Float.isNaN(inspectorWidth) ? 375f : inspectorWidth);
+            if (inspectorWidth > 640f) inspectorWidth = 640f;
+        }
     }
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -101,6 +118,7 @@ public final class MubTheme {
                 try {
                     UiConfig loaded = GSON.fromJson(Files.readString(f, StandardCharsets.UTF_8), UiConfig.class);
                     if (loaded != null) {
+                        loaded.normalize();
                         config = loaded;
                     }
                 } catch (Exception ignored) {
@@ -114,6 +132,7 @@ public final class MubTheme {
     public static void saveToDisk() {
         if (!LiskovFs.isInitialized()) return;
         try {
+            config.normalize();
             config.themePreset = preset.id;
             LiskovPaths.writeAtomicUtf8(LiskovFs.get().uiConfigFile(), GSON.toJson(config));
         } catch (Exception ignored) {

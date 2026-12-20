@@ -49,9 +49,14 @@ final class InspectorPane {
     private static final DateTimeFormatter TIME_FMT =
             DateTimeFormatter.ofPattern("MMM d HH:mm").withZone(ZoneId.systemDefault());
 
+    private static final int MAX_EDIT_CHARS = 60_000;
+
     private Tab activeTab = Tab.INSPECT;
     private boolean showBranches = false;
     private boolean editingText = false;
+    private boolean editorTruncated = false;
+    private boolean confirmDiscardEdit = false;
+    private String editorOriginalText = "";
     private Path editingPath;
     private final ImString editorBuf = new ImString(64 * 1024);
     private final ImString branchBuf = new ImString(64);
@@ -72,10 +77,11 @@ final class InspectorPane {
             VcsStore vcs,
             FavoritesStore favs,
             TrashManager trash,
-            ReloadWatcher watcher
+            ReloadWatcher watcher,
+            Runnable onMutate
     ) {
         if (win.multiSelection.size() > 1) {
-            drawMultiSelectionSummary(win, drive, trash);
+            drawMultiSelectionSummary(win, drive, trash, onMutate);
             return;
         }
         if (win.selectedPath == null || !Files.exists(win.selectedPath) || Files.isDirectory(win.selectedPath)) {
@@ -163,15 +169,15 @@ final class InspectorPane {
         ImGui.separator();
 
         switch (activeTab) {
-            case INSPECT -> drawInspectTab(win, drive, file, relPath, repoId, ft, vcs, trash, watcher, offline, cache);
-            case HISTORY -> drawHistoryTab(drive, file, relPath, repoId, ft, vcs, head, commits, offline);
-            case SHARING -> drawSharingTab(drive, file, relPath, repoId, offline);
+            case INSPECT -> drawInspectTab(win, drive, file, relPath, repoId, ft, vcs, trash, watcher, offline, cache, onMutate);
+            case HISTORY -> drawHistoryTab(drive, file, relPath, repoId, ft, vcs, head, commits, offline, onMutate);
+            case SHARING -> drawSharingTab(drive, file, relPath, repoId, offline, onMutate);
         }
 
         drawUnlockModal();
     }
 
-    private void drawMultiSelectionSummary(ExplorerWindowState win, DriveMount drive, TrashManager trash) {
+    private void drawMultiSelectionSummary(ExplorerWindowState win, DriveMount drive, TrashManager trash, Runnable onMutate) {
         int count = win.multiSelection.size();
         MubWidgets.termBadge(count + " ITEMS SELECTED", SemanticColor.FOCUS);
         ImGui.separator();
@@ -222,15 +228,18 @@ final class InspectorPane {
         } else {
             if (MubWidgets.termButton("COPY ALL -> LOCAL", SemanticColor.PLAYER)) {
                 int ok = 0;
+                LiskovFs fs = LiskovFs.get();
                 for (Path p : List.copyOf(win.multiSelection)) {
                     try {
-                        LiskovFs.get().drives().transfer(drive, safeRel(drive, p), LiskovFs.get().drives().local(), "schematics");
+                        String dstNs = fs.defaultNamespaceFor(fs.fileTypes().detect(p));
+                        fs.drives().transfer(drive, safeRel(drive, p), fs.drives().local(), dstNs);
                         ok++;
                     } catch (Exception ignored) {}
                 }
-                MubWidgets.ToastHost.push("Copied " + ok + " item(s) to LOCAL:/schematics", SemanticColor.PLAYER);
+                if (onMutate != null) onMutate.run();
+                MubWidgets.ToastHost.push("Copied " + ok + " item(s) to LOCAL (auto-routed by type)", SemanticColor.PLAYER);
             }
-            MubWidgets.tooltip("Copy Selection to LOCAL", "Downloads copies of all selected items into LOCAL:/schematics.");
+            MubWidgets.tooltip("Copy Selection to LOCAL", "Downloads copies into matching LOCAL namespaces (schematics/manhattan/heavymatica).");
         }
 
         if (MubWidgets.termButton("COPY ALL PATHS", SemanticColor.INK_MUTED)) {
@@ -260,6 +269,7 @@ final class InspectorPane {
             }
             win.multiSelection.clear();
             win.selectedPath = null;
+            if (onMutate != null) onMutate.run();
             MubWidgets.ToastHost.push("Moved " + ok + " item(s) to .trash/", SemanticColor.DANGER);
         }
         MubWidgets.tooltip("Trash Selected Items", "Move all selected files/folders to .trash/ (recoverable).");
@@ -282,7 +292,8 @@ final class InspectorPane {
             TrashManager trash,
             ReloadWatcher watcher,
             boolean offline,
-            CacheState cache
+            CacheState cache,
+            Runnable onMutate
     ) {
         if (ft.previewKind() == LiskovFileType.PreviewKind.SCHEMATIC_3D && file.getFileName().toString().endsWith(".litematic")) {
             if (previewCommit != null && previewCommitId != null) {
@@ -328,29 +339,54 @@ final class InspectorPane {
                 || ft.previewKind() == LiskovFileType.PreviewKind.TEXT_READONLY) {
             boolean editable = ft.previewKind() == LiskovFileType.PreviewKind.TEXT_EDITABLE && !offline;
             if (!file.equals(editingPath)) {
+                boolean wasDirty = editingText && !editorBuf.get().equals(editorOriginalText);
+                if (wasDirty) {
+                    MubWidgets.ToastHost.push("Discarded unsaved edits in " + editingPath.getFileName(), SemanticColor.WARN);
+                }
                 editingPath = file;
                 editingText = false;
+                confirmDiscardEdit = false;
                 try {
                     String txt = Files.readString(file, StandardCharsets.UTF_8);
-                    editorBuf.set(txt.length() > 60_000 ? txt.substring(0, 60_000) : txt);
+                    if (txt.length() > MAX_EDIT_CHARS) {
+                        editorTruncated = true;
+                        editorOriginalText = txt.substring(0, MAX_EDIT_CHARS);
+                    } else {
+                        editorTruncated = false;
+                        editorOriginalText = txt;
+                    }
+                    editorBuf.set(editorOriginalText);
                 } catch (Exception e) {
-                    editorBuf.set("// Unreadable text file: " + e.getMessage());
+                    editorTruncated = true;
+                    editorOriginalText = "// Unreadable text file: " + e.getMessage();
+                    editorBuf.set(editorOriginalText);
                 }
             }
-            MubWidgets.sectionHeader(editingText ? "INLINE EDITOR" : "PREVIEW");
-            if (editable) {
+            boolean isDirty = editingText && !editorBuf.get().equals(editorOriginalText);
+            MubWidgets.sectionHeader(editingText ? (isDirty ? "INLINE EDITOR *" : "INLINE EDITOR") : "PREVIEW");
+            if (editorTruncated) {
+                MubWidgets.termBadge("READ-ONLY (>60K CHARS)", SemanticColor.WARN);
+                MubTheme.textColored(MubTheme.DIM, "File exceeds inline editor buffer cap — open externally to edit safely.");
+            } else if (editable) {
                 ImGui.sameLine();
                 if (!editingText) {
-                    if (MubWidgets.termButton("QUICK EDIT", SemanticColor.FOCUS)) editingText = true;
+                    if (MubWidgets.termButton("QUICK EDIT", SemanticColor.FOCUS)) {
+                        editingText = true;
+                        confirmDiscardEdit = false;
+                    }
                     MubWidgets.tooltip("Quick Edit", "Edit this text/script file inline and auto-snapshot on save.");
                 } else {
                     if (MubWidgets.termButton("SAVE", SemanticColor.MR)) {
                         try {
-                            byte[] bytes = editorBuf.get().getBytes(StandardCharsets.UTF_8);
+                            String nextText = editorBuf.get();
+                            byte[] bytes = nextText.getBytes(StandardCharsets.UTF_8);
                             LiskovPaths.writeAtomicBytes(file, bytes);
                             snapshotFile(drive, relPath, repoId, ft.id(), "Inline edit saved", false, bytes, vcs);
-                            watcher.reloadNow();
+                            if (watcher != null) watcher.reloadNow();
+                            if (onMutate != null) onMutate.run();
+                            editorOriginalText = nextText;
                             editingText = false;
+                            confirmDiscardEdit = false;
                             MubWidgets.ToastHost.push("Saved & snapshotted " + file.getFileName(), SemanticColor.MR);
                         } catch (Exception ex) {
                             MubWidgets.ToastHost.push("Save failed: " + ex.getMessage(), SemanticColor.DANGER);
@@ -358,11 +394,30 @@ final class InspectorPane {
                     }
                     MubWidgets.tooltip("Save & Snapshot", "Write atomically to disk and record a new .liskov-vcs/ version.");
                     ImGui.sameLine();
-                    if (MubWidgets.termButton("CANCEL", SemanticColor.INK_MUTED)) editingText = false;
+                    if (!confirmDiscardEdit) {
+                        if (MubWidgets.termButton("CANCEL", SemanticColor.INK_MUTED)) {
+                            if (isDirty) {
+                                confirmDiscardEdit = true;
+                            } else {
+                                editingText = false;
+                            }
+                        }
+                    } else {
+                        if (MubWidgets.termButton("DISCARD?", SemanticColor.DANGER)) {
+                            editorBuf.set(editorOriginalText);
+                            editingText = false;
+                            confirmDiscardEdit = false;
+                        }
+                        ImGui.sameLine();
+                        if (MubWidgets.termButton("KEEP", SemanticColor.INK_MUTED)) {
+                            confirmDiscardEdit = false;
+                        }
+                    }
                 }
             }
-            int flags = editingText ? ImGuiInputTextFlags.AllowTabInput : ImGuiInputTextFlags.ReadOnly;
-            ImGui.inputTextMultiline("##inline_edit", editorBuf, -1f, 180f, flags);
+            int flags = (editingText && !editorTruncated) ? ImGuiInputTextFlags.AllowTabInput : ImGuiInputTextFlags.ReadOnly;
+            float editorH = Math.max(180f, Math.min(360f, ImGui.getContentRegionAvailY() - 180f));
+            ImGui.inputTextMultiline("##inline_edit", editorBuf, -1f, editorH, flags);
             ImGui.separator();
         }
 
@@ -383,15 +438,17 @@ final class InspectorPane {
             }
             MubWidgets.tooltip("Copy to Server Drive", "Keep local copy intact and upload onto the active server drive.");
         } else {
-            if (MubWidgets.termButton("COPY -> LOCAL", SemanticColor.PLAYER)) {
+            String dstNs = LiskovFs.get().defaultNamespaceFor(ft);
+            if (MubWidgets.termButton("COPY -> LOCAL:/" + dstNs, SemanticColor.PLAYER)) {
                 try {
-                    LiskovFs.get().drives().transfer(drive, relPath, LiskovFs.get().drives().local(), "schematics");
-                    MubWidgets.ToastHost.push("Copied to LOCAL:/schematics", SemanticColor.PLAYER);
+                    LiskovFs.get().drives().transfer(drive, relPath, LiskovFs.get().drives().local(), dstNs);
+                    if (onMutate != null) onMutate.run();
+                    MubWidgets.ToastHost.push("Copied to LOCAL:/" + dstNs, SemanticColor.PLAYER);
                 } catch (Exception e) {
                     MubWidgets.ToastHost.push(e.getMessage(), SemanticColor.DANGER);
                 }
             }
-            MubWidgets.tooltip("Copy to LOCAL", "Copy this server file into LOCAL:/schematics for offline use.");
+            MubWidgets.tooltip("Copy to LOCAL", "Copy this server file into LOCAL:/" + dstNs + " for offline use.");
             if (!offline) {
                 ImGui.sameLine();
                 boolean pinned = cache == CacheState.PINNED_OFFLINE;
@@ -408,6 +465,7 @@ final class InspectorPane {
             try {
                 byte[] bytes = Files.readAllBytes(file);
                 VcsCommit c = snapshotFile(drive, relPath, repoId, ft.id(), "Manual snapshot", false, bytes, vcs);
+                if (onMutate != null) onMutate.run();
                 MubWidgets.ToastHost.push("Saved v" + c.versionNum + " to .liskov-vcs/", SemanticColor.MR);
             } catch (Exception e) {
                 MubWidgets.ToastHost.push("Snapshot failed: " + e.getMessage(), SemanticColor.DANGER);
@@ -440,6 +498,7 @@ final class InspectorPane {
                 }
                 win.selectedPath = null;
                 win.multiSelection.remove(file);
+                if (onMutate != null) onMutate.run();
                 MubWidgets.ToastHost.push("Moved to .trash/ (recoverable)", SemanticColor.DANGER);
             } catch (Exception e) {
                 MubWidgets.ToastHost.push(e.getMessage(), SemanticColor.DANGER);
@@ -457,7 +516,8 @@ final class InspectorPane {
             VcsStore vcs,
             VcsHead head,
             List<VcsCommit> commits,
-            boolean offline
+            boolean offline,
+            Runnable onMutate
     ) {
         if (!offline) {
             ImGui.setNextItemWidth(Math.max(110f, ImGui.getContentRegionAvailX() - 115f));
@@ -468,6 +528,7 @@ final class InspectorPane {
                     byte[] bytes = Files.readAllBytes(file);
                     VcsCommit c = snapshotFile(drive, relPath, repoId, ft.id(), snapshotNoteBuf.get(), false, bytes, vcs);
                     snapshotNoteBuf.set("");
+                    if (onMutate != null) onMutate.run();
                     MubWidgets.ToastHost.push("Saved v" + c.versionNum, SemanticColor.MR);
                 } catch (Exception e) {
                     MubWidgets.ToastHost.push(e.getMessage(), SemanticColor.DANGER);
@@ -583,7 +644,7 @@ final class InspectorPane {
         }
     }
 
-    private void drawSharingTab(DriveMount drive, Path file, String relPath, String repoId, boolean offline) {
+    private void drawSharingTab(DriveMount drive, Path file, String relPath, String repoId, boolean offline, Runnable onMutate) {
         if (drive.isLocal()) {
             MubTheme.textColored(MubTheme.PLAYER, "PRIVATE ON DRIVE: LOCAL");
             MubTheme.textColored(MubTheme.DIM, "Items on LOCAL stay on your PC across all worlds.");

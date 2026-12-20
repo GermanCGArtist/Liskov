@@ -16,6 +16,12 @@ public final class LiskovReloadBus {
         void onReload(ReloadNotice notice);
 
         default void onConflict(ConflictNotice conflict) {}
+
+        /**
+         * Fired when a server drive's remote folder/file index changes (connect/HELLO, peer upload,
+         * delete, rename, or disconnect), so asset browsers can refresh without polling.
+         */
+        default void onIndexChanged(String serverId) {}
     }
 
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
@@ -45,6 +51,16 @@ public final class LiskovReloadBus {
         for (Listener l : LISTENERS) {
             try {
                 l.onConflict(conflict);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    public static void fireIndexChanged(String serverId) {
+        if (serverId == null) return;
+        for (Listener l : LISTENERS) {
+            try {
+                l.onIndexChanged(serverId);
             } catch (Throwable ignored) {
             }
         }

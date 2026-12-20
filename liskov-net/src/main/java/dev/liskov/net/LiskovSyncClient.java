@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.liskov.core.CacheState;
 import dev.liskov.core.DriveMount;
+import dev.liskov.core.LiskovDrives;
 import dev.liskov.core.LiskovFs;
 import dev.liskov.core.LiskovPaths;
 import dev.liskov.core.acl.AclRole;
@@ -61,6 +62,7 @@ public final class LiskovSyncClient {
     private final Map<String, SyncWire.RepoUpdatedBody> pendingAutoApply = new ConcurrentHashMap<>();
     private final Map<String, List<VcsCommit>> remoteHistoryByRepo = new ConcurrentHashMap<>();
     private final Map<String, List<Consumer<List<VcsCommit>>>> historyWaiters = new ConcurrentHashMap<>();
+    private final Map<String, List<Consumer<Path>>> downloadWaiters = new ConcurrentHashMap<>();
 
     private static final class ByteChunkAcc {
         final byte[][] parts;
@@ -108,8 +110,10 @@ public final class LiskovSyncClient {
             pendingUploadBlobs.clear();
             incomingChunks.clear();
             incomingJsonChunks.clear();
+            downloadWaiters.clear();
             if (prev != null && LiskovFs.isInitialized()) {
                 LiskovFs.get().drives().markOffline(prev);
+                LiskovReloadBus.fireIndexChanged(prev);
             }
         });
     }
@@ -161,16 +165,40 @@ public final class LiskovSyncClient {
         else openRepos.remove(repoId);
     }
 
+    /** Resolves the local mirror path for a relative path on a mounted server drive. */
+    public Path resolveMirrorPath(String serverId, String relativePath) {
+        if (serverId == null || relativePath == null || !LiskovFs.isInitialized()) return null;
+        DriveMount mount = LiskovFs.get().drives().get(serverId);
+        if (mount == null) return null;
+        return LiskovPaths.resolveInside(mount.rootDir(), relativePath.replace('\\', '/'));
+    }
+
     /** Requests an on-demand download of a {@code CLOUD} item on the currently connected server drive. */
     public void requestDownload(SyncWire.RepoEntry entry) {
+        requestDownload(entry, null);
+    }
+
+    /**
+     * Requests an on-demand download of a {@code CLOUD} item on the currently connected server drive,
+     * invoking {@code onReady} on the client thread with the materialized local {@link Path} once ready
+     * (immediately if already cached / all blobs are present locally).
+     */
+    public void requestDownload(SyncWire.RepoEntry entry, Consumer<Path> onReady) {
         if (entry == null || activeServerId == null) return;
         if (!LiskovFs.isInitialized()) return;
         try {
             VcsStore vcs = new VcsStore(LiskovFs.get().vcsRootDir());
-            List<String> missing = vcs.missingBlobs(entry.tree.values());
+            List<String> missing = entry.tree != null ? vcs.missingBlobs(entry.tree.values()) : List.of();
             if (missing.isEmpty()) {
-                materializeEntry(activeServerId, entry, vcs);
+                Path materialized = materializeEntry(activeServerId, entry, vcs);
+                if (onReady != null && materialized != null) {
+                    try { onReady.accept(materialized); } catch (Throwable ignored) {}
+                }
                 return;
+            }
+            if (onReady != null) {
+                downloadWaiters.computeIfAbsent(entry.repoId, k -> Collections.synchronizedList(new ArrayList<>()))
+                        .add(onReady);
             }
             SyncWire.RepoUpdatedBody pending = new SyncWire.RepoUpdatedBody();
             pending.serverId = activeServerId;
@@ -245,11 +273,14 @@ public final class LiskovSyncClient {
         Map<String, byte[]> files = collectPayloadFiles(localFileOrDir);
         if (files.isEmpty()) return null;
 
-        Path driveTarget = LiskovPaths.resolveInside(mount.rootDir(), cleanRel);
-        if (Files.isDirectory(localFileOrDir)) {
-            LiskovPaths.copyDirectoryOverwrite(localFileOrDir, driveTarget);
-        } else if (Files.isRegularFile(localFileOrDir)) {
-            LiskovPaths.writeAtomicBytes(driveTarget, Files.readAllBytes(localFileOrDir));
+        Path normSrc = localFileOrDir.toAbsolutePath().normalize();
+        Path driveTarget = LiskovPaths.resolveInside(mount.rootDir(), cleanRel).toAbsolutePath().normalize();
+        if (!normSrc.equals(driveTarget)) {
+            if (Files.isDirectory(normSrc)) {
+                LiskovPaths.copyDirectoryOverwrite(normSrc, driveTarget);
+            } else if (Files.isRegularFile(normSrc)) {
+                LiskovPaths.writeAtomicBytes(driveTarget, Files.readAllBytes(normSrc));
+            }
         }
         if (mount.cacheStateOf(cleanRel) != CacheState.PINNED_OFFLINE) {
             mount.setCacheState(cleanRel, CacheState.CACHED);
@@ -264,6 +295,59 @@ public final class LiskovSyncClient {
                 ? findFolderIdForRepo(activeServerId, repoId) : folderId;
         pushCommit(effFolder, cleanRel, fileTypeId, commit, files);
         return commit;
+    }
+
+    /**
+     * Unified save helper for external asset browsers (e.g. Vitruvius): writes/copies a file or project
+     * directory directly onto {@code driveId} ({@code LOCAL} or the active online server drive),
+     * snapshots it into {@link VcsStore}, and pushes it to the server when targeting an online server drive.
+     *
+     * @return the saved {@link Path} inside the target drive, or {@code null} if the drive is offline/unavailable.
+     */
+    public Path saveToDrive(
+            String driveId,
+            String folderId,
+            Path sourceFileOrDir,
+            String targetRelativePath,
+            String fileTypeId,
+            String authorUuid,
+            String authorName,
+            String message,
+            boolean autoSave
+    ) throws IOException {
+        if (!LiskovFs.isInitialized() || sourceFileOrDir == null || targetRelativePath == null) return null;
+        String cleanRel = targetRelativePath.replace('\\', '/');
+        String effDriveId = (driveId == null || driveId.isBlank()) ? LiskovDrives.LOCAL_DRIVE_ID : driveId;
+
+        if (LiskovDrives.LOCAL_DRIVE_ID.equals(effDriveId)) {
+            DriveMount local = LiskovFs.get().drives().local();
+            Path normSrc = sourceFileOrDir.toAbsolutePath().normalize();
+            Path target = LiskovPaths.resolveInside(local.rootDir(), cleanRel).toAbsolutePath().normalize();
+            if (!normSrc.equals(target)) {
+                if (Files.isDirectory(normSrc)) {
+                    LiskovPaths.copyDirectoryOverwrite(normSrc, target);
+                } else if (Files.isRegularFile(normSrc)) {
+                    LiskovPaths.writeAtomicBytes(target, Files.readAllBytes(normSrc));
+                }
+            }
+            Map<String, byte[]> files = collectPayloadFiles(target);
+            if (!files.isEmpty()) {
+                String repoId = VcsStore.repoIdFor(cleanRel);
+                VcsStore vcs = new VcsStore(LiskovFs.get().vcsRootDir());
+                VcsCommit c = vcs.snapshot(
+                        LiskovDrives.LOCAL_DRIVE_ID, repoId, authorUuid, authorName, message, false, autoSave, files);
+                LiskovReloadBus.fireReload(new LiskovReloadBus.ReloadNotice(
+                        LiskovDrives.LOCAL_DRIVE_ID, cleanRel, c.versionNum, authorName));
+            }
+            return target;
+        }
+
+        if (effDriveId.equals(activeServerId)) {
+            VcsCommit c = publishPath(
+                    folderId, sourceFileOrDir, cleanRel, fileTypeId, authorUuid, authorName, message, autoSave);
+            return c != null ? resolveMirrorPath(activeServerId, cleanRel) : null;
+        }
+        return null;
     }
 
     public void requestHistory(String repoId) {
@@ -360,6 +444,7 @@ public final class LiskovSyncClient {
                             }
                         }
                     }
+                    LiskovReloadBus.fireIndexChanged(hello.serverId);
                 }
                 case SyncWire.NEED_BLOBS -> {
                     SyncWire.NeedBlobsBody need = GSON.fromJson(body, SyncWire.NeedBlobsBody.class);
@@ -381,6 +466,7 @@ public final class LiskovSyncClient {
                             for (String sha : done.requiredHashes) pendingUploadBlobs.remove(sha);
                         }
                         updateCachedIndexEntry(ack.serverId, ack.entry);
+                        LiskovReloadBus.fireIndexChanged(ack.serverId);
                     }
                 }
                 case SyncWire.JSON_CHUNK -> {
@@ -423,6 +509,7 @@ public final class LiskovSyncClient {
                         remoteHistoryByRepo.put(upd.entry.repoId, Collections.unmodifiableList(hist));
                     }
                     DriveMount mount = LiskovFs.get().drives().get(upd.serverId);
+                    LiskovReloadBus.fireIndexChanged(upd.serverId);
                     boolean autoInterested = openRepos.contains(upd.entry.repoId)
                             || (mount != null && mount.isPinnedOffline(upd.entry.relativePath));
                     if (!autoInterested) return;
@@ -469,6 +556,7 @@ public final class LiskovSyncClient {
                     }
                     LiskovReloadBus.fireReload(new LiskovReloadBus.ReloadNotice(
                             del.serverId, del.relativePath, 0, ""));
+                    LiskovReloadBus.fireIndexChanged(del.serverId);
                 }
                 case SyncWire.ERROR -> {
                     String msg = body.has("error") ? body.get("error").getAsString() : "Unknown server error";
@@ -520,20 +608,19 @@ public final class LiskovSyncClient {
         for (String id : done) pendingAutoApply.remove(id);
     }
 
-    private void materializeEntry(String serverId, SyncWire.RepoEntry entry, VcsStore vcs) throws IOException {
+    private Path materializeEntry(String serverId, SyncWire.RepoEntry entry, VcsStore vcs) throws IOException {
         DriveMount mount = LiskovFs.get().drives().get(serverId);
-        if (mount == null) return;
+        if (mount == null) return null;
+        Path materialized = LiskovPaths.resolveInside(mount.rootDir(), entry.relativePath);
         if (entry.tree != null && entry.tree.size() == 1) {
             String onlySha = entry.tree.values().iterator().next();
             byte[] raw = vcs.getBlob(onlySha);
             if (raw != null) {
-                Path target = LiskovPaths.resolveInside(mount.rootDir(), entry.relativePath);
-                LiskovPaths.writeAtomicBytes(target, raw);
+                LiskovPaths.writeAtomicBytes(materialized, raw);
             }
         } else if (entry.tree != null) {
-            Path targetDir = LiskovPaths.resolveInside(mount.rootDir(), entry.relativePath);
-            Path baseDir = Files.isRegularFile(targetDir) || entry.relativePath.endsWith(".vproj")
-                    ? targetDir.getParent() : targetDir;
+            Path baseDir = Files.isRegularFile(materialized) || entry.relativePath.endsWith(".vproj")
+                    ? materialized.getParent() : materialized;
             for (var e : entry.tree.entrySet()) {
                 byte[] raw = vcs.getBlob(e.getValue());
                 if (raw != null) {
@@ -548,6 +635,15 @@ public final class LiskovSyncClient {
         mount.saveMetadata();
         LiskovReloadBus.fireReload(new LiskovReloadBus.ReloadNotice(
                 serverId, entry.relativePath, entry.versionNum, entry.authorName));
+        List<Consumer<Path>> waiters = downloadWaiters.remove(entry.repoId);
+        if (waiters != null) {
+            synchronized (waiters) {
+                for (Consumer<Path> cb : waiters) {
+                    try { cb.accept(materialized); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        return materialized;
     }
 
     private void updateCachedIndexEntry(String serverId, SyncWire.RepoEntry updated) {

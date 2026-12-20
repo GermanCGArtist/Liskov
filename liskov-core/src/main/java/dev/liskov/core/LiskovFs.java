@@ -150,6 +150,19 @@ public final class LiskovFs {
         return fileTypes;
     }
 
+    /**
+     * Returns the default {@code LOCAL} namespace id for a given file type when auto-routing
+     * cross-drive copies from a Server Drive to {@code LOCAL}.
+     */
+    public String defaultNamespaceFor(LiskovFileType ft) {
+        if (ft == null) return "schematics";
+        return switch (ft.id()) {
+            case "mproj", "mscript", "mcap" -> "manhattan";
+            case "heavymatic" -> "heavymatica";
+            default -> "schematics";
+        };
+    }
+
     public void setClipboardBridge(Consumer<String> bridge) {
         this.clipboardBridge = bridge;
     }

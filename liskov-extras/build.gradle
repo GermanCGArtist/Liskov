@@ -13,6 +13,13 @@ java {
     withSourcesJar()
 }
 
+repositories {
+    maven {
+        name = 'JourneyMap (Public)'
+        url = 'https://jm.gserv.me/repository/maven-public/'
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -22,6 +29,9 @@ dependencies {
     implementation project(':liskov-net')
     implementation project(':liskov-ui')
     compileOnly "io.github.spair:imgui-java-binding:${project.imgui_version}"
+
+    // JourneyMap API (soft compile-only dependency for merged Neurath transit overlay)
+    compileOnly "info.journeymap:journeymap-api-fabric:${project.journeymap_api_version}"
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

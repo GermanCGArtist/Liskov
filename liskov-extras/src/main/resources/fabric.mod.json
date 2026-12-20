@@ -3,14 +3,15 @@
   "id": "liskov_extras",
   "version": "${version}",
   "name": "Liskov Extras",
-  "description": "Optional non-vanilla gameplay & cross-mod extensions for Liskov (Server-Side Litematica Printer and future gameplay integrations).",
+  "description": "Optional non-vanilla gameplay & cross-mod extensions for Liskov (Server-Side Litematica Printer, Neurath transit & Spectate, transparent item frames).",
   "authors": ["GermanCGArtist"],
   "license": "MIT",
   "icon": "assets/liskov_extras/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.liskov.extras.LiskovExtrasMod"],
-    "client": ["dev.liskov.extras.LiskovExtrasClientMod"]
+    "client": ["dev.liskov.extras.LiskovExtrasClientMod"],
+    "journeymap": ["dev.liskov.extras.neurath.client.jm.NeurathJourneyMapPlugin"]
   },
   "mixins": ["liskov_extras.mixins.json"],
   "depends": {
@@ -19,5 +20,8 @@
     "minecraft": "${minecraft_dep}",
     "liskov": ">=${liskov_version}",
     "java": ">=25"
+  },
+  "suggests": {
+    "journeymap": "*"
   }
 }

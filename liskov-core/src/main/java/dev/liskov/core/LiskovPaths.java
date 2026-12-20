@@ -105,6 +105,14 @@ public final class LiskovPaths {
         return r;
     }
 
+    /** Returns {@code true} if {@code maybeChild} is the same path as, or nested inside, {@code dir}. */
+    public static boolean isSameOrDescendant(Path maybeChild, Path dir) {
+        if (maybeChild == null || dir == null) return false;
+        Path c = maybeChild.toAbsolutePath().normalize();
+        Path d = dir.toAbsolutePath().normalize();
+        return c.startsWith(d);
+    }
+
     /** Computes lowercase hex SHA-256 of {@code bytes}. */
     public static String sha256Hex(byte[] bytes) {
         try {

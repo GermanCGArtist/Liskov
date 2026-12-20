@@ -117,6 +117,23 @@ public final class TrashManager {
         return target;
     }
 
+    public synchronized boolean deletePermanently(String trashId) throws IOException {
+        if (trashId == null || trashId.isBlank()) return false;
+        Manifest m = loadManifest();
+        TrashedItem hit = null;
+        for (TrashedItem item : m.items) {
+            if (trashId.equals(item.id)) {
+                hit = item;
+                break;
+            }
+        }
+        if (hit == null) return false;
+        LiskovPaths.deleteRecursive(trashDir.resolve(hit.storedName));
+        m.items.remove(hit);
+        saveManifest(m);
+        return true;
+    }
+
     public synchronized void emptyTrash() throws IOException {
         Manifest m = loadManifest();
         for (TrashedItem item : m.items) {
