@@ -38,6 +38,12 @@ public final class NeurathClientMod implements ClientModInitializer {
     private static KeyMapping diagramKey;
     private static KeyMapping teleportKey;
 
+    /** How to leave spectating: the bound key, or the command palette while none is bound. */
+    public static String returnKeyHint() {
+        return spectateKey == null || spectateKey.isUnbound() ? "Ctrl+P"
+                : spectateKey.getTranslatedKeyMessage().getString().toUpperCase(java.util.Locale.ROOT);
+    }
+
     public static void initClient() {
         INSTANCE.onInitializeClient();
     }
@@ -85,14 +91,14 @@ public final class NeurathClientMod implements ClientModInitializer {
                     ClientShareManager.get().resetOnDisconnect();
                 }));
 
-        // Register keybindings
+        // Register keybindings. Spectate and teleport start unbound: V is "hold to print" and K is Manhattan's Capture menu.
         KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(NeurathMod.MOD_ID, "main"));
         spectateKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.neurath.spectate", InputConstants.KEY_V, cat));
+                "key.neurath.spectate", InputConstants.UNKNOWN.getValue(), cat));
         diagramKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.neurath.diagram", InputConstants.KEY_N, cat));
         teleportKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.neurath.teleport", InputConstants.KEY_K, cat));
+                "key.neurath.teleport", InputConstants.UNKNOWN.getValue(), cat));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             ClientSpectateController.get().tickSpectatorSpeed(mc);
@@ -179,10 +185,10 @@ public final class NeurathClientMod implements ClientModInitializer {
                     TransitDiagramWindow.get().shareModal().openImportFromClipboard();
                 }));
         MubWidgets.CommandPalette.register(new MubWidgets.CommandPalette.Entry(
-                "neurath.spectate", "Neurath: Toggle Spectate / Return to Anchor (V)", "Sp", SemanticColor.PLAYER,
+                "neurath.spectate", "Neurath: Toggle Spectate / Return to Anchor", "Sp", SemanticColor.PLAYER,
                 () -> ClientSpectateController.get().toggleStandalone()));
         MubWidgets.CommandPalette.register(new MubWidgets.CommandPalette.Entry(
-                "neurath.teleport", "Neurath: Open Teleport & Favorites Menu (K)", "Tp", SemanticColor.CTA,
+                "neurath.teleport", "Neurath: Open Teleport & Favorites Menu", "Tp", SemanticColor.CTA,
                 () -> TeleportWindow.get().toggle()));
         MubWidgets.CommandPalette.register(new MubWidgets.CommandPalette.Entry(
                 "neurath.add_station", "Neurath: Add Transit Station at Current Position", "Nt", SemanticColor.MR,

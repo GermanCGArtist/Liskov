@@ -75,9 +75,9 @@ public final class LiskovExtrasClientMod implements ClientModInitializer {
                 "key.liskov_extras.printer_panel", InputConstants.UNKNOWN.getValue(), cat));
         // Same keys and defaults as Litematica Printer: hold V to print, Caps Lock toggles printing mode
         printKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.liskov_extras.print", 86 /* GLFW_KEY_V */, cat));
+                "key.liskov_extras.print", InputConstants.KEY_V, cat));
         printingModeKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.liskov_extras.printing_mode", 280 /* GLFW_KEY_CAPS_LOCK */, cat));
+                "key.liskov_extras.printing_mode", InputConstants.KEY_CAPSLOCK, cat));
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (togglePrinterKey.consumeClick()) {

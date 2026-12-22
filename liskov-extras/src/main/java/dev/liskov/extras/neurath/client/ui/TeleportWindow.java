@@ -169,7 +169,7 @@ public final class TeleportWindow implements UiLayer {
 
         if (ctrl.isSpectating()) {
             ImGui.sameLine(0f, 10f);
-            if (MubWidgets.termButton("RETURN [V]", SemanticColor.WARN)) {
+            if (MubWidgets.termButton("RETURN##neurath_tp_return", SemanticColor.WARN)) {
                 ctrl.returnToAnchor();
             }
         }

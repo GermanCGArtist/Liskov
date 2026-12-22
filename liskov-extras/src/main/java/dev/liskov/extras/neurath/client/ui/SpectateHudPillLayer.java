@@ -63,7 +63,7 @@ public final class SpectateHudPillLayer implements UiLayer {
         String target = ctrl.targetLabel();
         String line = "SPECTATING (" + String.format(Locale.ROOT, "%.1fx", ctrl.spectatorSpeedMultiplier()) + ")  |  ANCHOR: " + anchorText
                 + (target != null && !target.isBlank() ? "  |  " + target : "")
-                + "  |  [V] RETURN";
+                + "  |  [" + dev.liskov.extras.neurath.client.NeurathClientMod.returnKeyHint() + "] RETURN";
 
         var vp = ImGui.getMainViewport();
         ImDrawList dl = ImGui.getForegroundDrawList();

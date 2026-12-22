@@ -20,7 +20,7 @@ Liskov is built from a single multi-module Gradle repository that produces **two
 - **Fabric API:** Latest for `26.3`
 - **Java:** `25+`
 
-Drop `liskov-0.4.4+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.4+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
+Drop `liskov-0.4.5+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.5+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
 
 ## Mod Suite
 
@@ -33,7 +33,7 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 | **[Manhattan](https://github.com/GermanCGArtist/Manhattan)** | Automation scripting, Midtown path engine, docked workspace & multi-bot fleet client | `J` Workspace · `K` Capture · `Ctrl+Shift+P` Script Palette |
 | **[Manhattan Fleet Server](https://github.com/GermanCGArtist/manhattan-fleet-server)** | Server-side multi-bot fleet coordinator for Manhattan | `/fleet` server commands |
 | **[Vitruvius](https://github.com/GermanCGArtist/Vitruvius)** | Blender-style 3D schematic scene editor, projects, assemblies, arrays & shape generator | `F6` 3D Editor |
-| **[Neurath](https://github.com/GermanCGArtist/Neurath)** | Octilinear/geographic transit network planner, JourneyMap vector overlay & Spectate mode | `N` Transit Diagram · `V` Spectate |
+| **[Neurath](https://github.com/GermanCGArtist/Neurath)** | Octilinear/geographic transit network planner, JourneyMap vector overlay & Spectate mode | `N` Transit Diagram · Spectate and Teleport (unbound, set under Controls) |
 
 ## Quick Start & Controls
 
