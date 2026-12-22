@@ -118,7 +118,7 @@ public final class ClientSpectateController {
                     appliedCustomSpeed = true;
                 }
                 MubWidgets.ToastHost.push(
-                        "Spectating " + (targetLabel.isBlank() ? "area" : targetLabel) + " — press [V] to return",
+                        "Spectating " + (targetLabel.isBlank() ? "area" : targetLabel) + " — press [" + dev.liskov.extras.neurath.client.NeurathClientMod.returnKeyHint() + "] to return",
                         SemanticColor.PLAYER);
             } else {
                 if (mc != null && mc.player != null) {
@@ -208,7 +208,7 @@ public final class ClientSpectateController {
         sendCommand(mc, String.format(Locale.ROOT,
                 "execute in %s run tp @s %.2f %.2f %.2f %.1f %.1f",
                 dim, x, y, z, yaw, pitch));
-        MubWidgets.ToastHost.push("Spectating " + lbl + " — press [V] to return", SemanticColor.PLAYER);
+        MubWidgets.ToastHost.push("Spectating " + lbl + " — press [" + dev.liskov.extras.neurath.client.NeurathClientMod.returnKeyHint() + "] to return", SemanticColor.PLAYER);
     }
 
     /**
@@ -242,7 +242,7 @@ public final class ClientSpectateController {
             mc.player.getAbilities().setFlyingSpeed(VANILLA_FLY_SPEED * spectatorSpeedMultiplier);
             appliedCustomSpeed = true;
             sendCommand(mc, "tp @s " + playerName);
-            MubWidgets.ToastHost.push("Spectating " + playerName + " — press [V] to return", SemanticColor.PLAYER);
+            MubWidgets.ToastHost.push("Spectating " + playerName + " — press [" + dev.liskov.extras.neurath.client.NeurathClientMod.returnKeyHint() + "] to return", SemanticColor.PLAYER);
         } else {
             sendCommand(mc, "tp @s " + playerName);
             MubWidgets.ToastHost.push("Teleported to " + playerName, SemanticColor.MR);
