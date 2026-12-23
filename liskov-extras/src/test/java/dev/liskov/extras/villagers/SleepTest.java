@@ -21,7 +21,8 @@ class SleepTest {
         assertEquals(0,cell(CLEAR,SOLID,3,2)); // open side, door or gate
         assertEquals(0,cell(PARTIAL,SOLID,2,2)); // slab, carpet or trapdoor
         assertEquals(0,cell(UNKNOWN,SOLID,2,2));
-        assertEquals(0,cell(CLEAR,CLEAR,2,2)); // drop
+        assertEquals(2,cell(CLEAR,CLEAR,2,2));
+        assertEquals(0,cell(CLEAR,CLEAR,2,1)); // drop
         assertEquals(0,cell(SOLID,SOLID,3,2)); // step up, then down
         assertEquals(2,cell(SOLID,SOLID,2,2));
     }
