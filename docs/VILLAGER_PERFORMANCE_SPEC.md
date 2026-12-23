@@ -67,21 +67,26 @@ feature must then prove that its hooks were applied, and report `unavailable` wi
 {
   "enabled": false,
   "sleeping": false,
+  "sleepingFarmers": true,
   "failedSearches": false,
   "sharedScans": false,
   "pushing": false,
   "keepBedOwnersAwake": true,
+  "keepFoodCarriersAwake": true,
   "maxCellBlocks": 2,
   "exemptAreas": []
 }
 ```
 
 `enabled` is the master switch: a feature runs only when both it and the master are on.
+`sleepingFarmers` only matters while `sleeping` is on. Turning it off wakes all farmers and leaves the others asleep.
 
 | Command (operators only) | Effect |
 |---|---|
 | `/liskov villagers on` or `off` | Master switch |
 | `/liskov villagers <feature> on` or `off` | One feature |
+| `/liskov villagers farmers on` or `off` | Whether farmers may sleep |
+| `/liskov villagers keep-awake beds` or `food`, then `on` or `off` | The two protections for farms and breeders |
 | `/liskov villagers exempt add <name> <pos1> <pos2>` | Villagers in this area never sleep |
 | `/liskov villagers exempt remove <name>` or `list` | Manage areas; each stores its dimension |
 | `/liskov villagers status` | Switches, unavailable features, villagers asleep and awake, wake-ups per minute by cause |
@@ -106,7 +111,9 @@ damage, growing up and gossip decay.
 - It cannot leave its cell (see below), and is on the ground, dry, not burning, and not in a vehicle or on a lead.
 - It is not trading, hurt recently, panicking or in a raid.
 - It has no claimed bed, unless `keepBedOwnersAwake` is off.
-- It is not in an exempt area, has no custom "no AI" flag, and is not a farmer. Farmers also use crops and composters.
+- It carries no food, crops or seeds, unless `keepFoodCarriersAwake` is off. Such a villager may be about to breed, share
+  food, farm or use a composter.
+- It is not in an exempt area and has no custom "no AI" flag. If it is a farmer, `sleepingFarmers` is on.
 - All of this has been true for 5 seconds.
 
 **Cell check.** Starting at its feet, collect the blocks it could step to, using real collision shapes. Allow stepping up
@@ -139,7 +146,15 @@ awake for at least 5 seconds after any other wake-up.
 - Every 300 ticks with a 50 % chance, and only within 1.73 blocks of its workstation.
 - Set the `LAST_WORKED_AT_POI` memory, play the work sound, then call `shouldRestock` and `restock`.
 
+Farmers restock the same way. Their composter work needs crops in the inventory, so by default a farmer that has any is
+awake for it.
+
 Never copy the restock rules themselves (twice a day, 2,400 ticks apart, demand prices). Call vanilla's methods.
+
+**Breeders.** They should work unchanged, because their villagers stay awake for at least one reason: babies never sleep,
+the adults can walk, own a bed or carry food. The risky design is a farmer locked in a small cell that throws food to the
+others. It is awake while it carries food, and wakes when food lands in its cell. For such breeders the README should
+still recommend an exempt area.
 
 **Saving.** Being asleep is never saved. A villager loads awake, so removing the mod leaves no trace in the world.
 
@@ -223,6 +238,8 @@ angles, light and texture number.
 | Break the workstation, place another | Loses and takes a job as in vanilla |
 | Zombie, water, lava, crowding | Same damage, panic and conversion as in vanilla |
 | Iron farm and breeder | Same output over 3 game days, both in an exempt area and with beds only |
+| Breeder with a farmer locked in a small cell | Same number of babies over 3 game days, without an exempt area |
+| Farmer in a trading hall | Sleeps and restocks; `farmers off` wakes only farmers |
 | TNT, carpet and rail dupers | Same output |
 | Turn sleeping off, restart, remove the mod | Everything behaves like vanilla |
 
