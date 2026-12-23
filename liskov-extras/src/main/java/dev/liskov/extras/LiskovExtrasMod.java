@@ -4,6 +4,7 @@ import dev.liskov.extras.frames.ItemFrameCommands;
 import dev.liskov.extras.neurath.NeurathMod;
 import dev.liskov.extras.printer.net.LiskovPrinterServer;
 import dev.liskov.extras.printer.net.PrinterPayloads;
+import dev.liskov.extras.villagers.VillagerCommands;
 import dev.liskov.extras.villagers.VillagerSleep;
 import dev.liskov.net.LiskovNetMod;
 import net.fabricmc.api.ModInitializer;
@@ -26,6 +27,7 @@ public final class LiskovExtrasMod implements ModInitializer {
         LiskovNetMod.registerSubcommand(LiskovPrinterServer.get()::registerCommands);
         LiskovNetMod.registerSubcommand(ItemFrameCommands::registerCommands);
         VillagerSleep.init();
+        LiskovNetMod.registerSubcommand(VillagerCommands::register);
         NeurathMod.initCommon();
         LOG.info("[Liskov Extras] Initialized server-side gameplay extensions (including merged Neurath & /spectate).");
     }
