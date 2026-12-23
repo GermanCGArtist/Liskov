@@ -156,6 +156,10 @@ the adults can walk, own a bed or carry food. The risky design is a farmer locke
 others. It is awake while it carries food, and wakes when food lands in its cell. For such breeders the README should
 still recommend an exempt area.
 
+**Growing up and swimming.** Growing does not use the brain, and babies never sleep. Swimming does use it, so a villager
+touching water is always awake, for as long as it is in the water. A grown villager carried away by a water stream can
+sleep only once it is dry, has claimed a workstation and has met all other rules for 5 seconds.
+
 **Saving.** Being asleep is never saved. A villager loads awake, so removing the mod leaves no trace in the world.
 
 **Accepted differences.** Sleepers do not look around, do not gossip with each other, and use fewer random numbers.
@@ -239,6 +243,7 @@ angles, light and texture number.
 | Zombie, water, lava, crowding | Same damage, panic and conversion as in vanilla |
 | Iron farm and breeder | Same output over 3 game days, both in an exempt area and with beds only |
 | Breeder with a farmer locked in a small cell | Same number of babies over 3 game days, without an exempt area |
+| Baby grows up in a breeder, swims out and is carried by water to a new cell | Same time and route as in vanilla; sleeps only after it takes a job there |
 | Farmer in a trading hall | Sleeps and restocks; `farmers off` wakes only farmers |
 | TNT, carpet and rail dupers | Same output |
 | Turn sleeping off, restart, remove the mod | Everything behaves like vanilla |
