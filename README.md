@@ -49,7 +49,34 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 - **Explorer Shortcuts**: `Ctrl+F` search · `Ctrl+N` new window · `Ctrl+Shift+N` new folder · `Ctrl+W` close window · `Ctrl+A`/`C`/`X`/`V` select/copy/cut/paste · `F2` rename · `F5`/`Ctrl+R` reload · `Ctrl+1/2/3` Columns/List/Grid · `Delete` trash · `Esc` close
 - **File Picker**: `Up`/`Down` navigate · `Enter` or double-click to select · `Esc` cancel
 - **Pass-through**: `F11` (fullscreen), `F1` (HUD), `F3` (debug), and vanilla screens (`ChatScreen`, `PauseScreen`, inventories) always interoperate cleanly, and closing overlays automatically re-grabs the mouse when returning to gameplay
-- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert` (plus `printer` and `frame` subcommands when `liskov-extras` is installed)
+- **`/liskov`** (server / OP commands): `status`, `server name`, `acl`, `lock`, `unlock`, `history`, `revert` (plus `printer`, `frame` and `villagers` subcommands when `liskov-extras` is installed)
+
+## Villager Performance (server, requires `liskov-extras`)
+
+Villagers that cannot leave their cell can stop running their AI. They still trade, restock, level up, take damage and wake up when something happens around them. Players do not need the mod. Everything is **off by default** and stored per world in `<world>/liskov/villagers.json`.
+
+Turn it on with `/liskov villagers on` and `/liskov villagers sleeping on`. All commands are for operators:
+
+| Command | Effect |
+|---|---|
+| `/liskov villagers on` or `off` | Master switch |
+| `/liskov villagers sleeping on` or `off` | Sleeping. Turning it off wakes every villager at once |
+| `/liskov villagers farmers on` or `off` | Whether farmers may sleep (default on) |
+| `/liskov villagers keep-awake beds` or `food`, then `on` or `off` | Keep villagers with a bed, or with food, crops or seeds, awake (default on; protects iron farms and breeders) |
+| `/liskov villagers exempt add <name> <pos1> <pos2>`, `remove <name>`, `list` | Areas where villagers never sleep |
+| `/liskov villagers status` | Switches, villagers asleep and awake, wake-ups in the last minute by cause |
+| `/liskov villagers why` | Why the villager you look at is asleep or awake |
+
+A villager sleeps after 5 seconds in which it stood on dry ground next to its own workstation, in a cell of at most 2 blocks (`maxCellBlocks` in the file). Doors and fence gates count as open. Villagers in minecarts or boats stay awake.
+
+Differences from vanilla while a villager sleeps:
+
+- It does not look around, and does not gossip with other villagers, so reputation does not spread between sleepers.
+- It uses fewer random numbers, and tries to restock every 15 seconds of its working hours with a 50 % chance. The restock rules themselves are vanilla's.
+
+As in vanilla, villagers that hear a bell with no bed within 32 blocks keep hiding until they are loaded again. They stay awake for that time.
+
+For a breeder that is fed by a farmer locked in a small cell, an exempt area is recommended.
 
 ## Building from Source
 
