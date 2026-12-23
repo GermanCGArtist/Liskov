@@ -23,6 +23,8 @@ final class Settings {
     }
 
     boolean active() { return enabled && sleeping; }
+    /** A mistyped size in the file must not turn the cell check into a search of the whole area. */
+    int cellLimit() { return Math.min(maxCellBlocks, 8); }
 
     static Settings load(Path file) throws IOException {
         if (Files.notExists(file)) return new Settings();

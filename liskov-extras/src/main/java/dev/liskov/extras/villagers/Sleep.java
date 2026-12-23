@@ -1,11 +1,44 @@
 package dev.liskov.extras.villagers;
 
-import java.util.*;
+import java.util.ArrayDeque;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
 
-final class Sleep {
+/** One villager's sleep state. Never saved. */
+public final class Sleep {
     enum Cause {
         BLOCK, POI, WATER, FIRE, DAMAGE, VEHICLE, LEAD, MOVED, TELEPORT, INTERACTION,
         HOSTILE, BELL, RAID, ITEM, UNLOAD, DISABLED, STOP, FARMERS, EXEMPT, RECHECK, UNSAFE
+    }
+
+    /** All rules must hold this long, and a woken villager stays awake at least as long. */
+    static final int SAFE_TICKS = 100;
+
+    long eligibleSince = -1;
+    String reason = "not checked yet";
+    /** What woke it last, or null if it has not slept since it was loaded. */
+    Cause wokenBy;
+    /** After an open cell, the next cell check: walking villagers need not repeat it all the time. */
+    long nextCell;
+    long nextWork;
+
+    boolean asleep;
+    BlockPos origin;
+    Set<Cell.Foot> cell = Set.of();
+    BlockPos job, home;
+    long nextCheck;
+
+    boolean ready(long tick, String problem) {
+        if (problem != null) {
+            eligibleSince = -1;
+            reason = problem;
+            return false;
+        }
+        if (eligibleSince < 0) eligibleSince = tick;
+        reason = "waiting for 5 safe seconds";
+        return tick - eligibleSince >= SAFE_TICKS;
     }
 
     static String protection(Settings s, boolean farmer, boolean bed, boolean food, boolean exempt) {
@@ -28,44 +61,27 @@ final class Sleep {
         return grounded ? null : Cause.UNSAFE;
     }
 
-    static int range(String type) {
-        return switch (type) {
-            case "zombie","husk","drowned","zombie_villager","vex" -> 8;
-            case "vindicator","zoglin" -> 10;
-            case "evoker","illusioner","ravager" -> 12;
-            case "pillager" -> 15;
-            default -> 0;
-        };
-    }
-
+    /** Wake-ups of the last minute. */
     static final class History {
         private record Event(long tick, Cause cause) {}
         private final ArrayDeque<Event> events = new ArrayDeque<>();
+
         void record(long tick, Cause cause) {
             events.add(new Event(tick, cause));
             expire(tick);
         }
+
+        void clear() { events.clear(); }
+
         private void expire(long tick) {
             while (!events.isEmpty() && events.getFirst().tick <= tick - 1200) events.remove();
         }
-        Map<Cause,Integer> counts(long tick) {
+
+        Map<Cause, Integer> counts(long tick) {
             expire(tick);
-            Map<Cause,Integer> result = new EnumMap<>(Cause.class);
+            Map<Cause, Integer> result = new EnumMap<>(Cause.class);
             for (Event event : events) result.merge(event.cause, 1, Integer::sum);
             return result;
         }
-    }
-
-    long eligibleSince = -1;
-    String reason = "waiting for AI";
-    boolean ready(long tick, String problem) {
-        if (problem != null) {
-            eligibleSince = -1;
-            reason = problem;
-            return false;
-        }
-        if (eligibleSince < 0) eligibleSince = tick;
-        reason = "waiting for 5 safe seconds";
-        return tick - eligibleSince >= 100;
     }
 }
