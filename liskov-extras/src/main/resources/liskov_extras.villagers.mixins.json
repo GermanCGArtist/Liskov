@@ -1,0 +1,20 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.liskov.extras.villagers.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.liskov.extras.villagers.Hooks",
+  "mixins": [
+    "BellBlockEntityMixin",
+    "HostilesAccessor",
+    "ItemEntityMixin",
+    "LevelChunkMixin",
+    "PoiManagerMixin",
+    "RaidsMixin",
+    "VillagerMixin",
+    "WorkAtPoiInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
