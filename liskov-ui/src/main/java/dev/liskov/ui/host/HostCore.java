@@ -36,6 +36,9 @@ public final class HostCore {
 
     private static boolean initialized;
     private static boolean disabled;
+    private static boolean pausedAfterError;
+    private static int consecutiveRenderErrors;
+    private static long retryAfterNanos;
     private static float scale = 1.0f;
     private static ImGuiContext ctx;
     private static long lastFrameNanos;
@@ -258,10 +261,23 @@ public final class HostCore {
         }
     }
 
+    /** Clears a transient render backoff so the ImGui host retries on the next frame. */
+    public static void retryUiHost() {
+        pausedAfterError = false;
+        retryAfterNanos = 0L;
+    }
+
     public static void renderFrame() {
         if (disabled || LAYERS.isEmpty()) {
             lastDockedViewport = null;
             return;
+        }
+        if (pausedAfterError) {
+            if (System.nanoTime() < retryAfterNanos) {
+                lastDockedViewport = null;
+                return;
+            }
+            pausedAfterError = false;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {
@@ -284,10 +300,25 @@ public final class HostCore {
                 return;
             }
             render(mc, layers);
+            if (consecutiveRenderErrors > 0) {
+                LOG.info("[Liskov] ImGui host recovered after {} error(s)", consecutiveRenderErrors);
+                consecutiveRenderErrors = 0;
+            }
         } catch (Throwable t) {
             lastDockedViewport = null;
-            disabled = true;
-            LOG.warn("[Liskov] ImGui host disabled after an error", t);
+            if (renderer != null && t instanceof OutOfMemoryError) {
+                try {
+                    renderer.releaseStaging();
+                } catch (Throwable ignored) {}
+            }
+            consecutiveRenderErrors++;
+            long delaySec = Math.min(15L, 2L * Math.min(consecutiveRenderErrors, 7));
+            pausedAfterError = true;
+            retryAfterNanos = System.nanoTime() + delaySec * 1_000_000_000L;
+            if (consecutiveRenderErrors == 1 || consecutiveRenderErrors % 5 == 0) {
+                LOG.warn("[Liskov] ImGui host paused for {}s after error #{} (will retry automatically)",
+                        delaySec, consecutiveRenderErrors, t);
+            }
         }
     }
 
@@ -464,6 +495,9 @@ public final class HostCore {
             return LiskovShortcutsWindow.get().handleCaptureKey(key, sdlScancode, action, mods);
         }
 
+        if (pausedAfterError && action == InputMap.GLFW_PRESS && (key == 295 /* F6 */ || key == 297 /* F8 */ || key == 80 /* P */)) {
+            retryUiHost();
+        }
         if (LiskovExplorer.get().handleGlobalKey(key, sdlScancode, action, mods)) {
             return true;
         }

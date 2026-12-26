@@ -48,6 +48,9 @@ import java.util.function.LongFunction;
  */
 final class RpRenderer {
     private static final int VERTEX_SIZE = 24;
+    static final long MAX_STAGING_BYTES = 64L * 1024L * 1024L;
+    private static final int INITIAL_VTX_BYTES = 256 * 1024;
+    private static final int INITIAL_IDX_BYTES = 64 * 1024;
 
     private static final RenderPipeline PIPELINE = buildImGuiPipeline();
     private static final RenderPipeline GAME_QUAD_PIPELINE = RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
@@ -102,6 +105,63 @@ final class RpRenderer {
     private final Projection projection = new Projection();
     private ProjectionMatrixBuffer projectionBuffer;
     private final ArrayDeque<GpuBuffer[]> retired = new ArrayDeque<>();
+    private ByteBuffer vtxStage;
+    private ByteBuffer idxStage;
+
+    static long checkedStageBytes(long count, int stride, String label) {
+        if (count < 0) {
+            throw new IllegalStateException("Negative ImGui " + label + " count: " + count);
+        }
+        long bytes = count * (long) stride;
+        if (bytes < 0 || bytes > MAX_STAGING_BYTES || bytes > Integer.MAX_VALUE) {
+            throw new IllegalStateException("ImGui " + label + " buffer request out of bounds: count=" + count
+                    + ", stride=" + stride + ", bytes=" + bytes);
+        }
+        return bytes;
+    }
+
+    static int growCapacity(int current, int needed, int minimum) {
+        long cap = Math.max(minimum, Math.max(1, current));
+        while (cap < needed) {
+            cap <<= 1;
+            if (cap >= MAX_STAGING_BYTES) return (int) MAX_STAGING_BYTES;
+        }
+        return (int) Math.min(cap, MAX_STAGING_BYTES);
+    }
+
+    private ByteBuffer acquireStage(boolean isVertex, long bytesNeeded, int minimum) {
+        ByteBuffer existing = isVertex ? vtxStage : idxStage;
+        int need = (int) bytesNeeded;
+        if (existing == null || existing.capacity() < need) {
+            int nextCap = growCapacity(existing == null ? 0 : existing.capacity(), need, minimum);
+            if (existing != null) {
+                MemoryUtil.memFree(existing);
+                if (isVertex) vtxStage = null;
+                else idxStage = null;
+            }
+            ByteBuffer allocated = MemoryUtil.memAlloc(nextCap).order(ByteOrder.LITTLE_ENDIAN);
+            if (isVertex) vtxStage = allocated;
+            else idxStage = allocated;
+            existing = allocated;
+        }
+        existing.clear();
+        existing.limit(need);
+        return existing;
+    }
+
+    void releaseStaging() {
+        if (vtxStage != null) {
+            MemoryUtil.memFree(vtxStage);
+            vtxStage = null;
+        }
+        if (idxStage != null) {
+            MemoryUtil.memFree(idxStage);
+            idxStage = null;
+        }
+        while (!retired.isEmpty()) {
+            for (GpuBuffer b : retired.removeFirst()) b.close();
+        }
+    }
 
     void init(ImGuiIO io) {
         io.setBackendRendererName("liskov-renderpearl");
@@ -176,52 +236,57 @@ final class RpRenderer {
 
         int quadVtx = drawGameQuad ? 4 : 0;
         int quadIdx = drawGameQuad ? 6 : 0;
-        ByteBuffer vtx = MemoryUtil.memAlloc((totalVtx + quadVtx) * VERTEX_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer idx = MemoryUtil.memAlloc((totalIdx + quadIdx) * 2).order(ByteOrder.LITTLE_ENDIAN);
+        long vtxBytes = checkedStageBytes((long) totalVtx + quadVtx, VERTEX_SIZE, "vertex");
+        long idxBytes = checkedStageBytes((long) totalIdx + quadIdx, 2, "index");
+        ByteBuffer vtx;
+        ByteBuffer idx;
+        try {
+            vtx = acquireStage(true, vtxBytes, INITIAL_VTX_BYTES);
+            idx = acquireStage(false, idxBytes, INITIAL_IDX_BYTES);
+        } catch (Throwable t) {
+            encoder.submit();
+            releaseStaging();
+            throw t;
+        }
         int[] baseVertex = new int[lists], firstIndex = new int[lists];
 
-        try {
-            if (drawGameQuad) {
-                float x0 = dockedViewport[0] * sx, y0 = dockedViewport[1] * sy;
-                float x1 = (dockedViewport[0] + dockedViewport[2]) * sx, y1 = (dockedViewport[1] + dockedViewport[3]) * sy;
-                putVtx(vtx, x0, y0, 0f, 1f, 0xFFFFFFFF);
-                putVtx(vtx, x1, y0, 1f, 1f, 0xFFFFFFFF);
-                putVtx(vtx, x1, y1, 1f, 0f, 0xFFFFFFFF);
-                putVtx(vtx, x0, y1, 0f, 0f, 0xFFFFFFFF);
-                idx.putShort((short) 0).putShort((short) 1).putShort((short) 2);
-                idx.putShort((short) 0).putShort((short) 2).putShort((short) 3);
-            }
-            int vOff = quadVtx, iOff = quadIdx;
-            for (int n = 0; n < lists; n++) {
-                baseVertex[n] = vOff;
-                firstIndex[n] = iOff;
-                ByteBuffer v = dd.getCmdListVtxBufferData(n).order(ByteOrder.LITTLE_ENDIAN);
-                int vc = dd.getCmdListVtxBufferSize(n);
-                for (int i = 0; i < vc; i++) {
-                    int p = i * 20;
-                    vtx.putFloat((v.getFloat(p) - ox) * sx).putFloat((v.getFloat(p + 4) - oy) * sy).putFloat(0f);
-                    vtx.putFloat(v.getFloat(p + 8)).putFloat(v.getFloat(p + 12));
-                    vtx.putInt(v.getInt(p + 16));
-                }
-                ByteBuffer ib = dd.getCmdListIdxBufferData(n).order(ByteOrder.LITTLE_ENDIAN);
-                int ic = dd.getCmdListIdxBufferSize(n);
-                for (int i = 0; i < ic; i++) idx.putShort(ib.getShort(i * 2));
-                vOff += vc;
-                iOff += ic;
-            }
-            vtx.flip();
-            idx.flip();
-
-            GpuBuffer vb = device.createBuffer(() -> "liskov imgui vtx", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, vtx);
-            GpuBuffer ib = device.createBuffer(() -> "liskov imgui idx", GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST, idx);
-            retired.addLast(new GpuBuffer[]{vb, ib});
-            while (retired.size() > 3) for (GpuBuffer b : retired.removeFirst()) b.close();
-
-            drawPass(encoder, target, dd, lists, vb, ib, baseVertex, firstIndex, fbW, fbH, sx, sy, ox, oy, drawGameQuad);
-        } finally {
-            MemoryUtil.memFree(vtx);
-            MemoryUtil.memFree(idx);
+        if (drawGameQuad) {
+            float x0 = dockedViewport[0] * sx, y0 = dockedViewport[1] * sy;
+            float x1 = (dockedViewport[0] + dockedViewport[2]) * sx, y1 = (dockedViewport[1] + dockedViewport[3]) * sy;
+            putVtx(vtx, x0, y0, 0f, 1f, 0xFFFFFFFF);
+            putVtx(vtx, x1, y0, 1f, 1f, 0xFFFFFFFF);
+            putVtx(vtx, x1, y1, 1f, 0f, 0xFFFFFFFF);
+            putVtx(vtx, x0, y1, 0f, 0f, 0xFFFFFFFF);
+            idx.putShort((short) 0).putShort((short) 1).putShort((short) 2);
+            idx.putShort((short) 0).putShort((short) 2).putShort((short) 3);
         }
+        int vOff = quadVtx, iOff = quadIdx;
+        for (int n = 0; n < lists; n++) {
+            baseVertex[n] = vOff;
+            firstIndex[n] = iOff;
+            ByteBuffer v = dd.getCmdListVtxBufferData(n).order(ByteOrder.LITTLE_ENDIAN);
+            int vc = dd.getCmdListVtxBufferSize(n);
+            for (int i = 0; i < vc; i++) {
+                int p = i * 20;
+                vtx.putFloat((v.getFloat(p) - ox) * sx).putFloat((v.getFloat(p + 4) - oy) * sy).putFloat(0f);
+                vtx.putFloat(v.getFloat(p + 8)).putFloat(v.getFloat(p + 12));
+                vtx.putInt(v.getInt(p + 16));
+            }
+            ByteBuffer ib = dd.getCmdListIdxBufferData(n).order(ByteOrder.LITTLE_ENDIAN);
+            int ic = dd.getCmdListIdxBufferSize(n);
+            for (int i = 0; i < ic; i++) idx.putShort(ib.getShort(i * 2));
+            vOff += vc;
+            iOff += ic;
+        }
+        vtx.flip();
+        idx.flip();
+
+        GpuBuffer vb = device.createBuffer(() -> "liskov imgui vtx", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, vtx);
+        GpuBuffer ib = device.createBuffer(() -> "liskov imgui idx", GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST, idx);
+        retired.addLast(new GpuBuffer[]{vb, ib});
+        while (retired.size() > 3) for (GpuBuffer b : retired.removeFirst()) b.close();
+
+        drawPass(encoder, target, dd, lists, vb, ib, baseVertex, firstIndex, fbW, fbH, sx, sy, ox, oy, drawGameQuad);
     }
 
     private void drawPass(CommandEncoder encoder, RenderTarget target, ImDrawData dd, int lists,
