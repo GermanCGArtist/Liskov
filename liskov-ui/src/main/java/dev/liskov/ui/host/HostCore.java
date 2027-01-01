@@ -63,6 +63,7 @@ public final class HostCore {
     }
 
     private static List<UiLayer> visibleLayers() {
+        if (FlashbackCompat.isInReplay()) return List.of();
         List<UiLayer> out = null;
         for (UiLayer l : LAYERS) {
             boolean vis;
@@ -453,6 +454,7 @@ public final class HostCore {
         if (sdlScancode >= 0 && sdlScancode < SDL_KEYS_DOWN.length) SDL_KEYS_DOWN[sdlScancode] = mcAction != 0;
         Minecraft mc = Minecraft.getInstance();
         if (disabled || mc == null || mc.getWindow() == null || window != mc.getWindow().handle()) return false;
+        if (FlashbackCompat.isInReplay()) return false;
         int key = InputMap.glfwKey(sdlScancode), action = InputMap.glfwAction(mcAction), mods = InputMap.glfwMods(sdlMods);
 
         // Always let fullscreen toggle (F11) pass through to Minecraft/OS
