@@ -1,9 +1,9 @@
 package dev.liskov.extras.neurath.net;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.FloatArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.DoubleArgument;
+import net.minecraft.commands.arguments.FloatArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.liskov.extras.neurath.core.NeurathServerConfig;
@@ -14,7 +14,9 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionProviderCheck;
 
 import java.nio.file.Path;
 import java.util.Locale;
@@ -40,32 +42,30 @@ public final class SpectateCommands {
             Supplier<ServerSpectateManager> managerSupplier
     ) {
         dispatcher.register(Commands.literal("spectate")
-                .requires(src -> src.getEntity() instanceof ServerPlayer)
                 .executes(ctx -> toggle(ctx, managerSupplier))
                 .then(Commands.literal("return")
                         .executes(ctx -> doReturn(ctx, managerSupplier)))
                 .then(Commands.literal("speed")
-                        .then(Commands.argument("multiplier", FloatArgumentType.floatArg(1.0f, 6.0f))
-                                .executes(ctx -> doSpeed(ctx, managerSupplier, FloatArgumentType.getFloat(ctx, "multiplier")))))
-                .then(Commands.argument("x", DoubleArgumentType.doubleArg())
-                        .then(Commands.argument("y", DoubleArgumentType.doubleArg())
-                                .then(Commands.argument("z", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("multiplier", FloatArgument.floatArg(1.0f, 6.0f))
+                                .executes(ctx -> doSpeed(ctx, managerSupplier, FloatArgument.getFloat(ctx, "multiplier")))))
+                .then(Commands.argument("x", DoubleArgument.doubleArg())
+                        .then(Commands.argument("y", DoubleArgument.doubleArg())
+                                .then(Commands.argument("z", DoubleArgument.doubleArg())
                                         .executes(ctx -> doCoords(ctx, managerSupplier,
-                                                DoubleArgumentType.getDouble(ctx, "x"),
-                                                DoubleArgumentType.getDouble(ctx, "y"),
-                                                DoubleArgumentType.getDouble(ctx, "z"),
+                                                DoubleArgument.getDouble(ctx, "x"),
+                                                DoubleArgument.getDouble(ctx, "y"),
+                                                DoubleArgument.getDouble(ctx, "z"),
                                                 null))
-                                        .then(Commands.argument("dimension", StringArgumentType.greedyString())
+                                        .then(Commands.argument("dimension", StringArgument.greedyString())
                                                 .executes(ctx -> doCoords(ctx, managerSupplier,
-                                                        DoubleArgumentType.getDouble(ctx, "x"),
-                                                        DoubleArgumentType.getDouble(ctx, "y"),
-                                                        DoubleArgumentType.getDouble(ctx, "z"),
-                                                        StringArgumentType.getString(ctx, "dimension")))))))
+                                                        DoubleArgument.getDouble(ctx, "x"),
+                                                        DoubleArgument.getDouble(ctx, "y"),
+                                                        DoubleArgument.getDouble(ctx, "z"),
+                                                        StringArgument.getString(ctx, "dimension")))))))
                 .then(Commands.argument("player", EntityArgument.player())
                         .executes(ctx -> doPlayer(ctx, managerSupplier, EntityArgument.getPlayer(ctx, "player")))));
 
         dispatcher.register(Commands.literal("return")
-                .requires(src -> src.getEntity() instanceof ServerPlayer)
                 .executes(ctx -> doReturn(ctx, managerSupplier)));
     }
 
@@ -79,10 +79,10 @@ public final class SpectateCommands {
                 .then(Commands.literal("return")
                         .executes(ctx -> doReturn(ctx, managerSupplier)))
                 .then(Commands.literal("status")
-                        .requires(SpectateCommands::isOp)
+                        .requires(OP)
                         .executes(ctx -> doStatus(ctx, managerSupplier)))
                 .then(Commands.literal("reload")
-                        .requires(SpectateCommands::isOp)
+                        .requires(OP)
                         .executes(ctx -> {
                             ServerSpectateManager mgr = managerSupplier.get();
                             if (mgr == null) {
@@ -98,22 +98,26 @@ public final class SpectateCommands {
                             return 1;
                         }))
                 .then(Commands.literal("access")
-                        .requires(SpectateCommands::isOp)
-                        .then(Commands.argument("feature", StringArgumentType.word())
-                                .then(Commands.argument("mode", StringArgumentType.word())
+                        .requires(OP)
+                        .then(Commands.argument("feature", StringArgument.word())
+                                .then(Commands.argument("mode", StringArgument.word())
                                         .executes(ctx -> doSetAccess(ctx, managerSupplier,
-                                                StringArgumentType.getString(ctx, "feature"),
-                                                StringArgumentType.getString(ctx, "mode"))))))
+                                                StringArgument.getString(ctx, "feature"),
+                                                StringArgument.getString(ctx, "mode"))))))
                 .then(Commands.literal("allow")
-                        .requires(SpectateCommands::isOp)
-                        .then(Commands.argument("feature", StringArgumentType.word())
-                                .then(Commands.argument("op", StringArgumentType.word())
-                                        .then(Commands.argument("player", StringArgumentType.word())
+                        .requires(OP)
+                        .then(Commands.argument("feature", StringArgument.word())
+                                .then(Commands.argument("op", StringArgument.word())
+                                        .then(Commands.argument("player", StringArgument.word())
                                                 .executes(ctx -> doAllow(ctx, managerSupplier,
-                                                        StringArgumentType.getString(ctx, "feature"),
-                                                        StringArgumentType.getString(ctx, "op"),
-                                                        StringArgumentType.getString(ctx, "player"))))))));
+                                                        StringArgument.getString(ctx, "feature"),
+                                                        StringArgument.getString(ctx, "op"),
+                                                        StringArgument.getString(ctx, "player"))))))));
     }
+
+    /** Commands are sent to clients as data since 26.4, so {@code requires} needs this instead of a predicate. */
+    private static final PermissionProviderCheck<CommandSourceStack> OP = Commands.hasPermission(
+            new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.byId(2))));
 
     private static boolean isOp(CommandSourceStack src) {
         return src.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.byId(2)));

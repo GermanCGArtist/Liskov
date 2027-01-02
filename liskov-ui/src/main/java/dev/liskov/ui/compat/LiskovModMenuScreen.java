@@ -29,7 +29,7 @@ public final class LiskovModMenuScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         graphics.fill(0, 0, this.width, this.height, 0xCC0C0E14);
         if (!LiskovShortcutsWindow.get().isOpen()) {
             graphics.centeredText(this.font, "Liskov Shortcuts — Press ESC to return", this.width / 2, this.height / 2, 0xFFEDF1F8);

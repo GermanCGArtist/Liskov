@@ -198,7 +198,7 @@ public final class SchematicPreview3D {
                 }
             }
             CommandEncoder enc = dev.createCommandEncoder();
-            enc.writeToTexture(gpuTex, img);
+            img.writeToGpuTexture(enc, gpuTex);
             enc.submit();
         }
     }

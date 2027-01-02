@@ -5,7 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.liskov.core.acl.AccessEvaluator;
 import dev.liskov.core.acl.AclRole;
@@ -25,7 +25,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -417,6 +419,10 @@ public final class LiskovNetMod implements ModInitializer {
         return src.getEntity() instanceof ServerPlayer sp ? sp.getGameProfile().name() : "Console";
     }
 
+    /** Commands are sent to clients as data since 26.4, so {@code requires} needs this instead of a predicate. */
+    private static final PermissionProviderCheck<CommandSourceStack> OP = Commands.hasPermission(
+            new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)));
+
     private static boolean sourceIsOp(CommandSourceStack src) {
         return src.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));
     }
@@ -431,12 +437,12 @@ public final class LiskovNetMod implements ModInitializer {
                     return 1;
                 }))
                 .then(Commands.literal("server")
-                        .requires(LiskovNetMod::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.literal("name")
-                                .then(Commands.argument("displayName", StringArgumentType.greedyString()).executes(ctx -> {
+                                .then(Commands.argument("displayName", StringArgument.greedyString()).executes(ctx -> {
                                     LiskovServerStore s = serverStore;
                                     if (s == null) return 0;
-                                    String next = StringArgumentType.getString(ctx, "displayName");
+                                    String next = StringArgument.getString(ctx, "displayName");
                                     try {
                                         s.renameServer(next);
                                         broadcastTreeSnapshot(ctx.getSource().getServer(), s);
@@ -449,15 +455,15 @@ public final class LiskovNetMod implements ModInitializer {
                                     }
                                 }))))
                 .then(Commands.literal("acl")
-                        .requires(LiskovNetMod::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.literal("team")
                                 .then(Commands.literal("add")
-                                        .then(Commands.argument("team", StringArgumentType.word())
-                                                .then(Commands.argument("playerUuid", StringArgumentType.word()).executes(ctx -> {
+                                        .then(Commands.argument("team", StringArgument.word())
+                                                .then(Commands.argument("playerUuid", StringArgument.word()).executes(ctx -> {
                                                     LiskovServerStore s = serverStore;
                                                     if (s == null) return 0;
-                                                    String team = StringArgumentType.getString(ctx, "team");
-                                                    String targetUuid = StringArgumentType.getString(ctx, "playerUuid");
+                                                    String team = StringArgument.getString(ctx, "team");
+                                                    String targetUuid = StringArgument.getString(ctx, "playerUuid");
                                                     s.acl().addTeamMember(team, targetUuid);
                                                     try {
                                                         s.saveAcl();
@@ -471,18 +477,18 @@ public final class LiskovNetMod implements ModInitializer {
                                                     }
                                                 })))))
                         .then(Commands.literal("set")
-                                .then(Commands.argument("targetId", StringArgumentType.word())
-                                        .then(Commands.argument("subject", StringArgumentType.word())
-                                                .then(Commands.argument("role", StringArgumentType.word()).executes(ctx -> {
+                                .then(Commands.argument("targetId", StringArgument.word())
+                                        .then(Commands.argument("subject", StringArgument.word())
+                                                .then(Commands.argument("role", StringArgument.word()).executes(ctx -> {
                                                     LiskovServerStore s = serverStore;
                                                     if (s == null) return 0;
-                                                    String targetId = StringArgumentType.getString(ctx, "targetId");
-                                                    String rawSubject = StringArgumentType.getString(ctx, "subject");
+                                                    String targetId = StringArgument.getString(ctx, "targetId");
+                                                    String rawSubject = StringArgument.getString(ctx, "subject");
                                                     boolean isTeam = rawSubject.startsWith("@");
                                                     String subject = isTeam ? rawSubject.substring(1) : rawSubject;
                                                     AclRole role;
                                                     try {
-                                                        role = AclRole.valueOf(StringArgumentType.getString(ctx, "role").toUpperCase());
+                                                        role = AclRole.valueOf(StringArgument.getString(ctx, "role").toUpperCase());
                                                     } catch (IllegalArgumentException e) {
                                                         ctx.getSource().sendFailure(Component.literal("[Liskov ACL] Role must be NONE, VIEW, EDIT, or ADMIN"));
                                                         return 0;
@@ -504,22 +510,22 @@ public final class LiskovNetMod implements ModInitializer {
                                                     }
                                                 }))))))
                 .then(Commands.literal("lock")
-                        .then(Commands.argument("repoId", StringArgumentType.word())
-                                .executes(ctx -> executeLock(ctx.getSource(), StringArgumentType.getString(ctx, "repoId"), true, "Locked via /liskov", ""))
-                                .then(Commands.argument("reason", StringArgumentType.greedyString())
-                                        .executes(ctx -> executeLock(ctx.getSource(), StringArgumentType.getString(ctx, "repoId"), true,
-                                                StringArgumentType.getString(ctx, "reason"), "")))))
+                        .then(Commands.argument("repoId", StringArgument.word())
+                                .executes(ctx -> executeLock(ctx.getSource(), StringArgument.getString(ctx, "repoId"), true, "Locked via /liskov", ""))
+                                .then(Commands.argument("reason", StringArgument.greedyString())
+                                        .executes(ctx -> executeLock(ctx.getSource(), StringArgument.getString(ctx, "repoId"), true,
+                                                StringArgument.getString(ctx, "reason"), "")))))
                 .then(Commands.literal("unlock")
-                        .then(Commands.argument("repoId", StringArgumentType.word())
-                                .executes(ctx -> executeLock(ctx.getSource(), StringArgumentType.getString(ctx, "repoId"), false, "", ""))
-                                .then(Commands.argument("confirm", StringArgumentType.word())
-                                        .executes(ctx -> executeLock(ctx.getSource(), StringArgumentType.getString(ctx, "repoId"), false, "",
-                                                StringArgumentType.getString(ctx, "confirm"))))))
+                        .then(Commands.argument("repoId", StringArgument.word())
+                                .executes(ctx -> executeLock(ctx.getSource(), StringArgument.getString(ctx, "repoId"), false, "", ""))
+                                .then(Commands.argument("confirm", StringArgument.word())
+                                        .executes(ctx -> executeLock(ctx.getSource(), StringArgument.getString(ctx, "repoId"), false, "",
+                                                StringArgument.getString(ctx, "confirm"))))))
                 .then(Commands.literal("history")
-                        .then(Commands.argument("repoId", StringArgumentType.word()).executes(ctx -> {
+                        .then(Commands.argument("repoId", StringArgument.word()).executes(ctx -> {
                             LiskovServerStore s = serverStore;
                             if (s == null) return 0;
-                            String repoId = StringArgumentType.getString(ctx, "repoId");
+                            String repoId = StringArgument.getString(ctx, "repoId");
                             if (!AccessEvaluator.canView(s.acl(), repoId, actorUuid(ctx.getSource()), sourceIsOp(ctx.getSource()))) {
                                 ctx.getSource().sendFailure(Component.literal("[Liskov] Permission denied."));
                                 return 0;
@@ -538,12 +544,12 @@ public final class LiskovNetMod implements ModInitializer {
                             return 1;
                         })))
                 .then(Commands.literal("revert")
-                        .then(Commands.argument("repoId", StringArgumentType.word())
-                                .then(Commands.argument("commitId", StringArgumentType.word()).executes(ctx -> {
+                        .then(Commands.argument("repoId", StringArgument.word())
+                                .then(Commands.argument("commitId", StringArgument.word()).executes(ctx -> {
                                     LiskovServerStore s = serverStore;
                                     if (s == null) return 0;
-                                    String repoId = StringArgumentType.getString(ctx, "repoId");
-                                    String commitId = StringArgumentType.getString(ctx, "commitId");
+                                    String repoId = StringArgument.getString(ctx, "repoId");
+                                    String commitId = StringArgument.getString(ctx, "commitId");
                                     try {
                                         String fid = s.findFolderIdOfRepo(repoId);
                                         LiskovServerStore.PushOutcome out = s.revertRepo(

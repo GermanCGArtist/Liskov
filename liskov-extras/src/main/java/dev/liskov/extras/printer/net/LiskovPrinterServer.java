@@ -1,8 +1,8 @@
 package dev.liskov.extras.printer.net;
 
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.DoubleArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import dev.liskov.extras.printer.core.PrinterConfig;
 import dev.liskov.extras.printer.net.PrinterPayloads.PrinterAckS2C;
@@ -19,7 +19,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -144,49 +146,49 @@ public final class LiskovPrinterServer {
                     return 1;
                 }))
                 .then(Commands.literal("enable")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .executes(ctx -> updateConfig(ctx.getSource(), cfg -> cfg.enabled = true,
                                 "[Liskov Printer] Server-side printer enabled.")))
                 .then(Commands.literal("disable")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .executes(ctx -> updateConfig(ctx.getSource(), cfg -> cfg.enabled = false,
                                 "[Liskov Printer] Server-side printer disabled.")))
                 .then(Commands.literal("speed")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.argument("blocksPerTick",
-                                        IntegerArgumentType.integer(PrinterConfig.MIN_BLOCKS_PER_TICK, PrinterConfig.MAX_BLOCKS_PER_TICK_CAP))
+                                        IntegerArgument.integer(PrinterConfig.MIN_BLOCKS_PER_TICK, PrinterConfig.MAX_BLOCKS_PER_TICK_CAP))
                                 .executes(ctx -> {
-                                    int v = IntegerArgumentType.getInteger(ctx, "blocksPerTick");
+                                    int v = IntegerArgument.getInteger(ctx, "blocksPerTick");
                                     return updateConfig(ctx.getSource(), cfg -> cfg.maxBlocksPerTick = v,
                                             "[Liskov Printer] Max speed set to " + v + " blocks/tick.");
                                 })))
                 .then(Commands.literal("reach")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.argument("blocks",
-                                        DoubleArgumentType.doubleArg(PrinterConfig.MIN_REACH, PrinterConfig.MAX_REACH_CAP))
+                                        DoubleArgument.doubleArg(PrinterConfig.MIN_REACH, PrinterConfig.MAX_REACH_CAP))
                                 .executes(ctx -> {
-                                    double v = DoubleArgumentType.getDouble(ctx, "blocks");
+                                    double v = DoubleArgument.getDouble(ctx, "blocks");
                                     return updateConfig(ctx.getSource(), cfg -> cfg.maxReach = v,
                                             "[Liskov Printer] Max reach set to " + v + " blocks.");
                                 })))
                 .then(Commands.literal("allowlist")
-                        .requires(LiskovPrinterServer::sourceIsOp)
-                        .then(Commands.argument("only", BoolArgumentType.bool())
+                        .requires(OP)
+                        .then(Commands.argument("only", BooleanArgument.bool())
                                 .executes(ctx -> {
-                                    boolean v = BoolArgumentType.getBool(ctx, "only");
+                                    boolean v = BooleanArgument.getBool(ctx, "only");
                                     return updateConfig(ctx.getSource(), cfg -> cfg.allowlistOnly = v,
                                             "[Liskov Printer] Allowlist mode = " + v);
                                 })))
                 .then(Commands.literal("shulker")
-                        .requires(LiskovPrinterServer::sourceIsOp)
-                        .then(Commands.argument("enabled", BoolArgumentType.bool())
+                        .requires(OP)
+                        .then(Commands.argument("enabled", BooleanArgument.bool())
                                 .executes(ctx -> {
-                                    boolean v = BoolArgumentType.getBool(ctx, "enabled");
+                                    boolean v = BooleanArgument.getBool(ctx, "enabled");
                                     return updateConfig(ctx.getSource(), cfg -> cfg.allowShulkerPull = v,
                                             "[Liskov Printer] Taking from Shulker Boxes = " + v);
                                 })))
                 .then(Commands.literal("allow")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.argument("player", EntityArgument.player()).executes(ctx -> {
                             ServerPlayer target = EntityArgument.getPlayer(ctx, "player");
                             String uuid = target.getUUID().toString();
@@ -196,7 +198,7 @@ public final class LiskovPrinterServer {
                             }, "[Liskov Printer] Allowed " + target.getGameProfile().name());
                         })))
                 .then(Commands.literal("deny")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.argument("player", EntityArgument.player()).executes(ctx -> {
                             ServerPlayer target = EntityArgument.getPlayer(ctx, "player");
                             String uuid = target.getUUID().toString();
@@ -206,7 +208,7 @@ public final class LiskovPrinterServer {
                             }, "[Liskov Printer] Denied " + target.getGameProfile().name());
                         })))
                 .then(Commands.literal("reset")
-                        .requires(LiskovPrinterServer::sourceIsOp)
+                        .requires(OP)
                         .then(Commands.argument("player", EntityArgument.player()).executes(ctx -> {
                             ServerPlayer target = EntityArgument.getPlayer(ctx, "player");
                             String uuid = target.getUUID().toString();
@@ -258,6 +260,10 @@ public final class LiskovPrinterServer {
         return player != null && player.createCommandSourceStack().permissions()
                 .hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));
     }
+
+    /** Commands are sent to clients as data since 26.4, so {@code requires} needs this instead of a predicate. */
+    private static final PermissionProviderCheck<CommandSourceStack> OP = Commands.hasPermission(
+            new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)));
 
     private static boolean sourceIsOp(CommandSourceStack src) {
         return src.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));

@@ -9,7 +9,9 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.permissions.PermissionProviderCheck;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
@@ -37,10 +39,10 @@ public final class ItemFrameCommands {
                 .then(Commands.literal("invisible").executes(ctx -> setInvisible(ctx, true)))
                 .then(Commands.literal("visible").executes(ctx -> setInvisible(ctx, false)))
                 .then(Commands.literal("fix")
-                        .requires(ItemFrameCommands::sourceIsOp)
+                        .requires(OP)
                         .executes(ctx -> setFixed(ctx, true)))
                 .then(Commands.literal("unfix")
-                        .requires(ItemFrameCommands::sourceIsOp)
+                        .requires(OP)
                         .executes(ctx -> setFixed(ctx, false))));
     }
 
@@ -111,6 +113,10 @@ public final class ItemFrameCommands {
                 e -> e instanceof ItemFrame && !e.isRemoved(), maxDistSq);
         return hit != null && hit.getEntity() instanceof ItemFrame frame ? frame : null;
     }
+
+    /** Commands are sent to clients as data since 26.4, so {@code requires} needs this instead of a predicate. */
+    private static final PermissionProviderCheck<CommandSourceStack> OP = Commands.hasPermission(
+            new PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)));
 
     private static boolean sourceIsOp(CommandSourceStack src) {
         return src.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS));

@@ -1,6 +1,7 @@
 package dev.liskov.ui.host;
 
 import com.mojang.blaze3d.ProjectionType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -10,10 +11,11 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -28,7 +30,9 @@ import imgui.type.ImInt;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -43,37 +47,34 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongFunction;
 
 /**
- * Mojang RenderPearl / Blaze3D backend for Dear ImGui ({@code MC 26.3+}), supporting both
+ * Mojang RenderPearl / Blaze3D backend for Dear ImGui ({@code MC 26.4+}), supporting both
  * standard overlay layers (Vitruvius, Liskov) and docked game-viewport mode (Manhattan).
  */
 final class RpRenderer {
     private static final int VERTEX_SIZE = 24;
 
-    private static final RenderPipeline PIPELINE = buildImGuiPipeline();
-    private static final RenderPipeline GAME_QUAD_PIPELINE = RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
-            .withLocation(Identifier.fromNamespaceAndPath("liskov", "pipeline/imgui_game_quad"))
+    /** Same pass as vanilla's GUI: the ImGui pipelines have no depth state, so no depth attachment either. */
+    private static final RenderPassLayout PASS_LAYOUT = RenderPassLayouts.COLOR_ONLY;
+
+    private static final RenderPipeline PIPELINE = guiQuad("imgui", new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withFragmentShader("core/position_tex_color")
+            .build();
+    private static final RenderPipeline GAME_QUAD_PIPELINE = guiQuad("imgui_game_quad", ColorTargetState.DEFAULT)
             .withFragmentShader(Identifier.fromNamespaceAndPath("liskov", "core/imgui_game_quad"))
-            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
-            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
-            .withColorTargetState(ColorTargetState.DEFAULT)
-            .withCull(false)
-            .withDepthStencilState(Optional.empty())
             .build();
 
-    private static RenderPipeline buildImGuiPipeline() {
-        RenderPipeline g = RenderPipelines.GUI_TEXTURED;
-        RenderPipeline.Builder b = RenderPipeline.builder()
-                .withLocation("pipeline/liskov_imgui")
-                .withVertexShader(g.getShaders().get(com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX))
-                .withFragmentShader(g.getShaders().get(com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT))
-                .withColorTargetState(g.getColorTargetStates().get(0))
-                .withDepthStencilState(Optional.ofNullable(g.getDepthStencilState()))
-                .withVertexBinding(0, g.getVertexFormatBinding(0))
-                .withPrimitiveTopology(g.getPrimitiveTopology())
-                .withPolygonMode(g.getPolygonMode())
+    /** Vanilla's textured GUI pipeline (see {@code RenderPipelines.gui}), but for indexed triangles without culling. */
+    private static RenderPipeline.Builder guiQuad(String name, ColorTargetState target) {
+        return RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("liskov", "pipeline/" + name))
+                .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+                .withVertexShader("core/position_tex_color")
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .withColorTargetState(target)
                 .withCull(false);
-        for (var layout : g.getBindGroupLayouts()) b.withBindGroupLayout(layout);
-        return b.build();
     }
 
     static volatile LongFunction<GpuTextureView> extraTextureLookup = id -> null;
@@ -127,7 +128,7 @@ final class RpRenderer {
                 for (int x = 0; x < width; x++) img.setPixelABGR(x, y, src.getInt((y * width + x) * 4));
             }
             CommandEncoder upload = device.createCommandEncoder();
-            upload.writeToTexture(fontTexture, img);
+            img.writeToGpuTexture(upload, fontTexture);
             upload.submit();
         }
         atlas.setTexID(1L);
@@ -236,18 +237,19 @@ final class RpRenderer {
             projection.setupOrtho(1000f, 11000f, fbW, fbH, true);
             RenderSystem.setProjectionMatrix(projectionBuffer.getBuffer(projection), ProjectionType.ORTHOGRAPHIC);
             var transform = RenderSystem.getDynamicUniforms().writeTransform(new Matrix4f().setTranslation(0f, 0f, -11000f));
-            var pipeline = RenderSystem.getCompiledPipeline(PIPELINE);
+            RenderPassLayout.Subpass subpass = PASS_LAYOUT.subpass(0);
+            var pipeline = RenderSystem.getCompiledPipeline(PIPELINE, subpass);
 
-            try (RenderPass pass = encoder.createRenderPass(() -> "liskov imgui", target.getColorTextureView(), Optional.empty(),
-                    target.hasDepth() ? target.getDepthTextureView() : null, java.util.OptionalDouble.empty())) {
+            try (RenderPass pass = encoder.createRenderPass(() -> "liskov imgui", PASS_LAYOUT,
+                    target.getColorTextureView(), Optional.empty())) {
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transform);
                 pass.setVertexBuffer(0, vb.slice());
                 pass.setIndexBuffer(ib, IndexType.SHORT);
 
                 if (drawGameQuad) {
-                    var gamePipe = RenderSystem.getCompiledPipelineNullable(GAME_QUAD_PIPELINE);
-                    if (gamePipe == null) gamePipe = RenderSystem.getCompiledPipeline(GAME_QUAD_PIPELINE);
+                    var gamePipe = RenderSystem.getCompiledPipelineNullable(GAME_QUAD_PIPELINE, subpass);
+                    if (gamePipe == null) gamePipe = RenderSystem.getCompiledPipeline(GAME_QUAD_PIPELINE, subpass);
                     pass.setPipeline(gamePipe != null ? gamePipe : pipeline);
                     pass.disableScissor();
                     pass.setUniform("Sampler0", gameCopyView, sampler);

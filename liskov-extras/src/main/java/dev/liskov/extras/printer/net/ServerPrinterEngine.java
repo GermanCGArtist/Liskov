@@ -31,7 +31,7 @@ import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.PitcherCropBlock;
 import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.entity.SignTextSlot;
@@ -371,15 +371,18 @@ public final class ServerPrinterEngine {
             ServerInventoryHelper.syncInventory(player);
         }
         if (lastSoundPos != null && lastSoundState != null) {
-            SoundType st = lastSoundState.getSoundType();
-            level.playSound(
-                    null,
-                    lastSoundPos,
-                    st.getPlaceSound(),
-                    SoundSource.BLOCKS,
-                    (st.getVolume() + 1.0F) / 2.0F,
-                    st.getPitch() * 0.8F
-            );
+            BlockSoundSet sounds = lastSoundState.getSounds(level);
+            var placeSound = sounds.placeSound().orElse(null);
+            if (placeSound != null) {
+                level.playSound(
+                        null,
+                        lastSoundPos,
+                        placeSound,
+                        SoundSource.BLOCKS,
+                        (sounds.volume() + 1.0F) / 2.0F,
+                        sounds.pitch() * 0.8F
+                );
+            }
         }
         return new PrinterAckS2C(batch.batchSeq(), placed, stateFixed, skipped, List.copyOf(rejected), lastMissingItemId,
                 rejected.isEmpty() ? "" : lastRejectReason);

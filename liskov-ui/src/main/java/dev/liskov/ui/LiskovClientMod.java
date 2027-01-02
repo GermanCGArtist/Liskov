@@ -46,7 +46,7 @@ public final class LiskovClientMod implements ClientModInitializer {
 
     public static boolean matchesExplorerKey(int sdlScancode) {
         if (openExplorerKey != null) {
-            return openExplorerKey.matches(new KeyEvent(sdlScancode, 0, 0));
+            return openExplorerKey.matches(new KeyEvent(sdlScancode, 0, 0, false));
         }
         return sdlScancode == InputConstants.KEY_F8;
     }

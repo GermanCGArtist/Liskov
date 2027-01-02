@@ -6,25 +6,25 @@ Unified Minecraft Drives Filesystem, Hidden `.liskov-vcs/` Version Control, `lis
 
 Liskov is built from a single multi-module Gradle repository that produces **two separate Fabric mod releases**:
 
-1. **`liskov-<version>+mc26.3.jar`** (`id: liskov`) — Pure infrastructure & UI foundation (100% vanilla-mechanics safe for SMP servers), packaged via Fabric Jar-in-Jar from three modules:
+1. **`liskov-<version>+mc26.4.1.jar`** (`id: liskov`) — Pure infrastructure & UI foundation (100% vanilla-mechanics safe for SMP servers), packaged via Fabric Jar-in-Jar from three modules:
    - **`:liskov-core`** (`dev.liskov.core`): Pure Java 25 + Gson library (zero Minecraft/ImGui dependencies). Implements the Drives filesystem (`LOCAL` + named server drives), non-destructive migration, folder catalogs, favorites/trash, reload watcher, pure-Java `.litematic` reader, `.liskov-vcs/` content-addressed version control, ACLs & locks, and sync protocol models.
    - **`:liskov-net`** (`dev.liskov.net`): Common Client+Server Fabric mod layer registering the `liskov:sync` channel, server-side store under `<serverWorldRoot>/liskov/`, reload bus, and `/liskov` commands (with a subcommand extension hook for add-ons).
    - **`:liskov-ui`** (`dev.liskov.ui`): Fabric Client Dear ImGui host (sharing a single ImGui context, ModsUndBots theme presets, widgets, Command Palette, Title/Pause Screen overview registry, 3D rotatable schematic preview, and multi-window Liskov Explorer), bundling `:liskov-core`, `:liskov-net`, and cross-platform ImGui natives.
-2. **`liskov-extras-<version>+mc26.3.jar`** (`id: liskov_extras`, depends on `liskov`) — Optional gameplay-affecting & cross-mod extensions:
+2. **`liskov-extras-<version>+mc26.4.1.jar`** (`id: liskov_extras`, depends on `liskov`) — Optional gameplay-affecting & cross-mod extensions:
    - **`:liskov-extras`** (`dev.liskov.extras`): Server-Side Litematica Printer (`F9` toggle, exact `BlockState` placement, `/liskov printer` server/OP controls, `litematica_printer` bridge), transparent item frames (`/liskov frame`), and future non-vanilla gameplay integrations.
 
 ## Requirements & Installation
 
-- **Minecraft:** `26.3`
+- **Minecraft:** `26.4.1`
 - **Fabric Loader:** `>=0.20.1`
-- **Fabric API:** Latest for `26.3`
+- **Fabric API:** Latest for `26.4.1`
 - **Java:** `25+`
 
-Drop `liskov-0.4.5+mc26.3.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.4.5+mc26.3.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
+Drop `liskov-0.5.0+mc26.4.1.jar` into the `mods/` directory on your Fabric client and/or server. Optionally add `liskov-extras-0.5.0+mc26.4.1.jar` if you want non-vanilla gameplay features like the Server-Side Litematica Printer.
 
 ## Mod Suite
 
-Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version control, compressed/chunked `liskov:sync` networking, and single-context Dear ImGui host) for the Minecraft 26.3 mod suite:
+Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version control, compressed/chunked `liskov:sync` networking, and single-context Dear ImGui host) for the Minecraft 26.4 mod suite:
 
 | Mod | Role | Default Keybinds |
 |---|---|---|
@@ -57,8 +57,8 @@ Liskov is the shared foundation (Drives filesystem, `.liskov-vcs/` version contr
 - **Linux / macOS (JDK 25):** `./gradlew test build publishToMavenLocal`
 
 Output release mod JARs:
-- `liskov-ui/build/libs/liskov-<version>+mc26.3.jar`
-- `liskov-extras/build/libs/liskov-extras-<version>+mc26.3.jar`
+- `liskov-ui/build/libs/liskov-<version>+mc26.4.1.jar`
+- `liskov-extras/build/libs/liskov-extras-<version>+mc26.4.1.jar`
 
 ## Documentation
 
